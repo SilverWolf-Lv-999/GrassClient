@@ -197,6 +197,7 @@ impl Ui {
         let mut top = 106.;
         let mut height: f32 = 74.;
         let settings = self.settings();
+        let mut colors = 0;
         if let Some(module) = self.detail {
             rows.push((self.modules[module].name, Action::Toggle(module), None));
         }
@@ -206,7 +207,10 @@ impl Ui {
                     Value::Bind(_) => Action::Bind,
                     Value::Boolean(_) => Action::Switch(setting.key),
                     Value::Number(_) => Action::Slider(setting.key),
-                    Value::Color(_) => Action::Color(setting.key),
+                    Value::Color(_) => {
+                        colors += 1;
+                        Action::Color(setting.key)
+                    }
                 };
                 rows.push((setting.name, action, Some(&setting.value)));
             }
@@ -251,9 +255,17 @@ impl Ui {
                 return;
             }
         }
-        height = height.min(462. / rows.len() as f32);
+        let extra = 90.;
+        height = height.min((462. - colors as f32 * extra) / rows.len() as f32);
+        let mut cursor = top;
         for (index, (label, action, setting)) in rows.iter().copied().enumerate() {
-            let y = top + index as f32 * height;
+            let y = cursor;
+            let height = if matches!(action, Action::Color(_)) {
+                height + extra
+            } else {
+                height
+            };
+            cursor += height;
             let mid = y + height * 0.5;
             let bounds = Rect::from_xywh(147., y + 3., 736., height - 6.);
             if index > 0 {
@@ -374,37 +386,7 @@ impl Ui {
                     let Some(Value::Color(value)) = setting else {
                         continue;
                     };
-                    let rgb = value.get();
-                    d.text(label, 166., mid, 16., WHITE, 0.);
-                    d.round(
-                        Rect::from_xywh(230., mid - 10., 20., 20.),
-                        6.,
-                        0xff000000 | rgb,
-                    );
-                    d.text(&format!("#{rgb:06X}"), 260., mid, 14., MUTED, 0.);
-                    for (channel, (name, color)) in
-                        [("R", 0xffff9198), ("G", 0xff92e5b4), ("B", 0xff90bcff)]
-                            .into_iter()
-                            .enumerate()
-                    {
-                        let left = 372. + channel as f32 * 172.;
-                        let right = left + 142.;
-                        let value = ((rgb >> (16 - channel * 8)) & 255) as f32;
-                        d.text(name, left, mid - 12., 14., color, 0.);
-                        d.text(&format!("{value:.0}"), right, mid - 12., 14., MUTED, 1.);
-                        let x = left + (right - left) * value / 255.;
-                        let hover = region(
-                            Rect::from_xywh(left, mid - 1., right - left, 30.),
-                            Action::Channel(key, channel),
-                        );
-                        d.line((left, mid + 14.), (right, mid + 14.), 5., 0x30ffffff);
-                        d.line((left, mid + 14.), (x, mid + 14.), 5., color);
-                        d.canvas.draw_circle(
-                            (x, mid + 14.),
-                            if hover { 9. } else { 7. },
-                            &ink(color),
-                        );
-                    }
+                    super::color_picker::draw(d, label, key, value, mid, region);
                 }
                 Action::Slider(_) => {
                     let Some(Value::Number(number)) = setting else {

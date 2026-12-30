@@ -1,4 +1,6 @@
+mod color;
 mod number;
+pub use color::ColorValue;
 
 pub use number::NumberValue;
 use std::{cell::Cell, rc::Rc};
@@ -19,7 +21,6 @@ impl<T: Copy> Shared<T> {
 }
 
 pub type BooleanValue = Shared<bool>;
-pub type ColorValue = Shared<u32>;
 pub type BindValue = Shared<Option<u16>>;
 
 #[derive(Clone)]

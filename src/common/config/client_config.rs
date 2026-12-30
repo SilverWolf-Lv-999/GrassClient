@@ -48,10 +48,15 @@ impl ClientConfig {
                     }
                 }
                 Value::Color(v) => {
-                    if raw.len() == 6
+                    if matches!(raw.len(), 6 | 8)
+                        && raw.bytes().all(|c| c.is_ascii_hexdigit())
                         && let Ok(rgb) = u32::from_str_radix(raw, 16)
                     {
-                        v.set(rgb)
+                        v.set(if raw.len() == 6 {
+                            0xff000000 | rgb
+                        } else {
+                            rgb
+                        })
                     }
                 }
                 Value::Bind(_) => {}
@@ -85,7 +90,7 @@ impl ClientConfig {
                 Value::Bind(v) => writeln!(text, "{key}={}", v.get().unwrap_or_default()),
                 Value::Boolean(v) => writeln!(text, "{key}={}", u8::from(v.get())),
                 Value::Number(v) => writeln!(text, "{key}={}", v.get()),
-                Value::Color(v) => writeln!(text, "{key}={:06X}", v.get()),
+                Value::Color(v) => writeln!(text, "{key}={:08X}", v.get()),
             }
             .unwrap();
         }

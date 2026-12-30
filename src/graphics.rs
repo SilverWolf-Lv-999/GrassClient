@@ -130,13 +130,24 @@ impl Graphics {
             visual.SetContent(&swap)?;
             let target = self.composition.CreateTargetForHwnd(window, true)?;
             target.SetRoot(&visual)?;
-            self.composition.Commit()?;
             Ok(Layer {
                 buffers,
                 swap,
                 _target: target,
             })
         }
+    }
+
+    pub fn commit(&mut self) -> Result<()> {
+        ensure!(
+            self.context.submit(gpu::SyncCpu::Yes),
+            "D3D12 frame completion failed"
+        );
+        unsafe {
+            self.composition.Commit()?;
+            self.composition.WaitForCommitCompletion()?;
+        }
+        Ok(())
     }
 
     pub fn draw(

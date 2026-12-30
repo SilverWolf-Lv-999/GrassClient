@@ -68,10 +68,11 @@ fn binds_survive_restart_without_resetting_other_settings() {
     modules
         .set_bind(Module::Watermark, Some(VK_INSERT.0))
         .unwrap();
-    modules.lyrics.color.set(0x0c96d4);
+    modules.lyrics.color.set(0x710c96d4);
     modules.lyrics.size.set(135.);
     modules.lyrics.offset.set(-750.);
     modules.lyrics.translation.set(true);
+    modules.lyrics.glow.set(true);
     modules.set_bind(Module::Lyrics, Some(0x75)).unwrap();
     let prefs = crate::common::config::Preferences::default();
     prefs.keepBackground.set(false);
@@ -82,10 +83,14 @@ fn binds_survive_restart_without_resetting_other_settings() {
     config.load(&mut restored, &prefs);
     assert!(!prefs.keepBackground.get());
     assert_eq!(restored[Module::Lyrics].bind.get(), Some(0x75));
-    assert_eq!(restored.lyrics.color.get(), 0x0c96d4);
+    assert_eq!(restored.lyrics.color.get(), 0x710c96d4);
     assert_eq!(restored.lyrics.size.get(), 135.);
     assert_eq!(restored.lyrics.offset.get(), -750.);
     assert!(restored.lyrics.translation.get());
+    assert!(restored.lyrics.glow.get());
+    std::fs::write(&file, "LyricsColor=FFF7FF\n").unwrap();
+    config.load(&mut restored, &prefs);
+    assert_eq!(restored.lyrics.color.get(), 0xfffff7ff);
     std::fs::remove_file(file).unwrap();
     assert_eq!(restored[Module::ClickGui].bind.get(), None);
     assert_eq!(restored[Module::Watermark].bind.get(), Some(VK_INSERT.0));
@@ -126,7 +131,8 @@ fn module_values_are_shared_and_scoped() {
         "Color",
         "Text size",
         "Time offset",
-        "Translation"
+        "Translation",
+        "Glow"
     ]));
     let Some(Value::Number(size)) = settings.get("LyricsSize") else {
         panic!()

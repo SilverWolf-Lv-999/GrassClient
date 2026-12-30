@@ -14,6 +14,7 @@ use tray::{TASKBAR_CREATED, TRAY_ACTION, TRAY_EVENT, Tray};
 use windows::{
     Win32::{
         Foundation::*,
+        Graphics::Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DwmSetWindowAttribute},
         System::LibraryLoader::GetModuleHandleW,
         UI::{HiDpi::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
     },
@@ -23,6 +24,7 @@ use windows::{
 unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         match message {
+            WM_ERASEBKGND => LRESULT(1),
             TRAY_EVENT if matches!(lp.0 as u32, WM_LBUTTONUP | WM_RBUTTONUP) => {
                 let _ = PostMessageW(Some(hwnd), TRAY_ACTION, wp, lp);
                 LRESULT(0)
@@ -101,6 +103,15 @@ pub fn run() -> Result<()> {
             Some(instance),
             None,
         )?;
+        let disabled = 1i32;
+        for window in [hud, gui] {
+            let _ = DwmSetWindowAttribute(
+                window,
+                DWMWA_TRANSITIONS_FORCEDISABLED,
+                (&raw const disabled).cast(),
+                size_of::<i32>() as u32,
+            );
+        }
         let tray = Tray::new(gui, icon)?;
         let config = ClientConfig(
             PathBuf::from(std::env::var_os("LOCALAPPDATA").context("LOCALAPPDATA is not set")?)
@@ -111,11 +122,11 @@ pub fn run() -> Result<()> {
         config.load(&mut ui.modules, &ui.preferences);
         ui.visible = true;
         let mut message = MSG::default();
+        let mut shown = false;
         'display: loop {
             let (w, h) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
-            let scale = (GetDpiForWindow(hud) as f32 / 96.)
-                .min(w as f32 / 940.)
-                .min(h as f32 / 630.);
+            let dpi = GetDpiForWindow(hud);
+            let scale = (dpi as f32 / 96.).min(w as f32 / 940.).min(h as f32 / 630.);
             let mut work = RECT::default();
             if SystemParametersInfoW(
                 SPI_GETWORKAREA,
@@ -147,7 +158,6 @@ pub fn run() -> Result<()> {
             ui.dirty = true;
             let mut first = true;
             loop {
-                let was_visible = ui.visible;
                 while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
                     let wp = message.wParam.0;
                     let lp = message.lParam.0;
@@ -165,7 +175,19 @@ pub fn run() -> Result<()> {
                                 ui.dirty = true;
                             }
                         }
-                        WM_APP if message.hwnd == hud => continue 'display,
+                        WM_APP
+                            if message.hwnd == hud
+                                && matches!(wp as u32, WM_DISPLAYCHANGE | WM_DPICHANGED) =>
+                        {
+                            if (
+                                GetSystemMetrics(SM_CXSCREEN),
+                                GetSystemMetrics(SM_CYSCREEN),
+                                GetDpiForWindow(hud),
+                            ) != (w, h, dpi)
+                            {
+                                continue 'display;
+                            }
+                        }
                         TRAY_ACTION if lp == 0 && message.hwnd == gui => {
                             tray.show();
                         }
@@ -250,7 +272,7 @@ pub fn run() -> Result<()> {
                                         );
                                     }
                                     action => {
-                                        if matches!(action, Action::Slider(_) | Action::Channel(..))
+                                        if matches!(action, Action::Slider(_) | Action::Picker(..))
                                         {
                                             SetCapture(gui);
                                             ui.held = Some(region);
@@ -297,13 +319,16 @@ pub fn run() -> Result<()> {
                 if let Some(enabled) = ui.modules.pendingSound.take() {
                     crate::utility::sound_utility::play_toggle(enabled);
                 }
-                if was_visible != ui.visible {
+                let opening = ui.visible && !shown;
+                if shown != ui.visible {
                     if ui.held.take().is_some() {
                         let _ = ReleaseCapture();
                     }
-                    let _ = ShowWindow(gui, if ui.visible { SW_SHOW } else { SW_HIDE });
-                    if ui.visible {
-                        let _ = SetForegroundWindow(gui);
+                    if opening {
+                        ui.dirty = true;
+                    } else {
+                        let _ = ShowWindow(gui, SW_HIDE);
+                        shown = false;
                     }
                 }
                 let mut wait = ui.modules.tick(&mut ui.redrawHud);
@@ -323,22 +348,32 @@ pub fn run() -> Result<()> {
                     })?;
                     ui.redrawHud = false;
                 }
-                if ui.visible && ui.dirty {
+                if (ui.visible && ui.dirty) || first {
                     graphics.draw(&mut menu, scale, |canvas| {
+                        if !ui.visible {
+                            return;
+                        }
                         ui.gui(&Drawing {
                             canvas,
                             fonts: &fonts,
                         })
                     })?;
-                    if ui.dirty {
-                        wait = 0;
+                    if ui.visible && ui.dirty {
+                        wait = wait.min(16);
                     }
                 }
-                if first {
-                    first = false;
-                    let _ = ShowWindow(hud, SW_SHOWNOACTIVATE);
-                    if ui.visible {
+                if first || opening {
+                    graphics.commit()?;
+                    if first {
+                        first = false;
+                        if !IsWindowVisible(hud).as_bool() {
+                            let _ = ShowWindow(hud, SW_SHOWNOACTIVATE);
+                        }
+                    }
+                    if opening {
                         let _ = ShowWindow(gui, SW_SHOW);
+                        let _ = SetForegroundWindow(gui);
+                        shown = true;
                     }
                 }
                 MsgWaitForMultipleObjectsEx(None, wait, QS_ALLINPUT, MWMO_INPUTAVAILABLE);

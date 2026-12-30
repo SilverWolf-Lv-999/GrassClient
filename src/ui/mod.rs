@@ -1,4 +1,7 @@
+mod color_picker;
 mod gui;
+
+pub use color_picker::ColorPart;
 mod icons;
 
 use crate::common::{
@@ -48,7 +51,7 @@ pub enum Action {
     ClearBind,
     Accent(usize),
     Color(&'static str),
-    Channel(&'static str, usize),
+    Picker(&'static str, ColorPart),
     Switch(&'static str),
     Slider(&'static str),
     Search,
@@ -161,7 +164,8 @@ impl Ui {
         let Some(settings) = self.settings() else {
             return;
         };
-        let x = self.transform.invert().unwrap().map_point(self.pointer).x;
+        let point = self.transform.invert().unwrap().map_point(self.pointer);
+        let x = point.x;
         let ratio = ((x - bounds.left) / bounds.width()).clamp(0., 1.);
         let changed = match action {
             Action::Slider(key) => {
@@ -172,14 +176,27 @@ impl Ui {
                 number.set(number.minimum + ratio * (number.maximum - number.minimum));
                 old != number.get()
             }
-            Action::Channel(key, channel) => {
+            Action::Picker(key, part) => {
                 let Some(Value::Color(color)) = settings.get(key) else {
                     return;
                 };
-                let shift = 16 - 8 * channel;
                 let old = color.get();
-                color.set((old & !(255 << shift)) | (((ratio * 255.).round() as u32) << shift));
-                old != color.get()
+                let mut hsv = color.hsv();
+                match part {
+                    ColorPart::Palette => {
+                        hsv.s = ratio;
+                        hsv.v = 1. - ((point.y - bounds.top) / bounds.height()).clamp(0., 1.);
+                        color.set_hsv(hsv);
+                    }
+                    ColorPart::Hue => {
+                        hsv.h = ratio * 360_f32.next_down();
+                        color.set_hsv(hsv);
+                    }
+                    ColorPart::Alpha => color.set_alpha((ratio * 255.).round() as u8),
+                }
+                let changed = old != color.get();
+                self.dirty = true;
+                changed
             }
             _ => false,
         };
@@ -274,7 +291,7 @@ impl Ui {
             }
             Action::Input('\r') => self.searching = false,
             Action::Input(c) if !c.is_control() && self.query.len() < 90 => self.query.push(c),
-            Action::Slider(_) | Action::Channel(..) => self.move_slider(),
+            Action::Slider(_) | Action::Picker(..) => self.move_slider(),
             _ => {}
         }
         if matches!(action, Action::Tab(_) | Action::Clear | Action::Input(_)) {

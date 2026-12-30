@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     modules::{Category, Module},
-    ui::{Action, Page, Ui},
+    ui::{Action, ColorPart, Page, Ui},
     utility::drawing_utility::{Drawing, Fonts},
 };
 use skia_safe::{ImageInfo, Point};
@@ -74,6 +74,10 @@ fn gpu_layers_and_input() -> Result<()> {
             pixels[4 * (55 * 1380 + 110) + 3],
             pixels[4 * (453 * 1380 + 699) + 3],
             pixels.iter().all(|&v| v == 0),
+            pixels
+                .chunks_exact(4)
+                .map(|pixel| pixel[3] as u64)
+                .sum::<u64>(),
         )
     };
     let hit = |ui: &mut Ui, x, y| {
@@ -95,17 +99,43 @@ fn gpu_layers_and_input() -> Result<()> {
     render(&mut ui);
     assert_eq!(
         hit(&mut ui, 430., 305.),
-        Some(Action::Channel("LyricsColor", 0))
+        Some(Action::Picker("LyricsColor", ColorPart::Palette))
     );
-    assert_eq!(hit(&mut ui, 517., 379.), Some(Action::Slider("LyricsSize")));
+    assert_eq!(hit(&mut ui, 517., 396.), Some(Action::Slider("LyricsSize")));
     assert_eq!(
-        hit(&mut ui, 517., 453.),
+        hit(&mut ui, 517., 449.),
         Some(Action::Slider("LyricsOffset"))
     );
     assert_eq!(
-        hit(&mut ui, 838., 513.),
+        hit(&mut ui, 838., 488.),
         Some(Action::Switch("LyricsTranslation"))
     );
+    assert_eq!(hit(&mut ui, 838., 541.), Some(Action::Switch("LyricsGlow")));
+    assert_eq!(
+        hit(&mut ui, 730., 271.),
+        Some(Action::Picker("LyricsColor", ColorPart::Hue))
+    );
+    assert_eq!(
+        hit(&mut ui, 730., 329.),
+        Some(Action::Picker("LyricsColor", ColorPart::Alpha))
+    );
+    let original = ui.modules.lyrics.color.get();
+    let drag = |ui: &mut Ui, x, y, tx, ty| {
+        ui.pointer = Point::new(x, y);
+        ui.held = ui.hit();
+        ui.pointer = Point::new(tx, ty);
+        ui.move_slider();
+        ui.held = None;
+    };
+    drag(&mut ui, 730., 329., 739., 329.);
+    assert_eq!(ui.modules.lyrics.color.get(), 0x80f1f7ff);
+    drag(&mut ui, 430., 305., 600., 400.);
+    assert_eq!(ui.modules.lyrics.color.get(), 0x80000000);
+    drag(&mut ui, 730., 271., 739., 271.);
+    drag(&mut ui, 430., 305., 600., 110.);
+    assert_eq!(ui.modules.lyrics.color.get(), 0x8000ffff);
+    assert!(ui.configChanged && ui.redrawHud);
+    ui.modules.lyrics.color.set(original);
     ui.activate(Action::Options(Module::Crosshair));
     render(&mut ui);
     assert_eq!(hit(&mut ui, 813., 205.), Some(Action::Bind));
@@ -169,7 +199,7 @@ fn gpu_layers_and_input() -> Result<()> {
     render(&mut ui);
     ui.activate(Action::Hide);
     std::thread::sleep(std::time::Duration::from_millis(200));
-    let (watermark, crosshair, _) = render(&mut ui);
+    let (watermark, crosshair, ..) = render(&mut ui);
     assert!(watermark > 0 && crosshair > 0);
     ui.activate(Action::Toggle(Module::Crosshair));
     ui.modules.toggle(Module::Notifcation);
@@ -184,7 +214,17 @@ fn gpu_layers_and_input() -> Result<()> {
     ui.modules.lyrics.sample_text();
     ui.modules.tick(&mut ui.redrawHud);
     ui.modules.lyrics.translation.set(true);
-    assert!(!render(&mut ui).2);
+    let normal = render(&mut ui).3;
+    assert!(normal > 0);
+    ui.modules.lyrics.glow.set(true);
+    let glow = render(&mut ui).3;
+    assert!(glow > normal);
+    ui.modules.lyrics.color.set_alpha(128);
+    let dimmed = render(&mut ui).3;
+    assert!(dimmed > 0 && dimmed < glow);
+    ui.modules.lyrics.color.set_alpha(0);
+    assert!(render(&mut ui).2);
+    ui.modules.lyrics.color.set_alpha(255);
     ui.modules.lyrics.offset.set(2000.);
     assert!(render(&mut ui).2);
     ui.modules.lyrics.offset.set(-3000.);
@@ -196,7 +236,14 @@ fn gpu_layers_and_input() -> Result<()> {
         ui.activate(Action::Options(id));
         ui.pointer = Point::new(-1., -1.);
         render(&mut ui);
-        assert_eq!(hit(&mut ui, 780., 215.), Some(Action::Bind));
+        assert_eq!(
+            hit(
+                &mut ui,
+                780.,
+                if id == Module::Lyrics { 185. } else { 215. }
+            ),
+            Some(Action::Bind)
+        );
         if id == Module::ClickGui {
             assert_eq!(hit(&mut ui, 848., 217.), Some(Action::ClearBind));
         }
@@ -223,5 +270,50 @@ fn gpu_layers_and_input() -> Result<()> {
     config.load(&mut ui.modules, &ui.preferences);
     std::fs::remove_file(file)?;
     assert_eq!(speed.to_string(), "0.4");
+    Ok(())
+}
+
+#[test]
+fn menu_reopens_after_present() -> Result<()> {
+    use windows::{Win32::UI::WindowsAndMessaging::*, core::w};
+    let mut graphics = Graphics::new()?;
+    let fonts = Fonts::load()?;
+    let mut ui = Ui::default();
+    ui.activate(Action::Toggle(Module::ClickGui));
+    ui.activate(Action::Options(Module::Lyrics));
+    unsafe {
+        let window = CreateWindowExW(
+            WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE,
+            w!("STATIC"),
+            w!("Grass test"),
+            WS_POPUP,
+            -30000,
+            -30000,
+            920,
+            604,
+            None,
+            None,
+            None,
+            None,
+        )?;
+        let mut menu = graphics.layer(window, 920, 604)?;
+        for _ in 0..12 {
+            assert!(!IsWindowVisible(window).as_bool());
+            let before = menu.swap.GetLastPresentCount()?;
+            graphics.draw(&mut menu, 1., |canvas| {
+                ui.gui(&Drawing {
+                    canvas,
+                    fonts: &fonts,
+                })
+            })?;
+            graphics.commit()?;
+            assert!(menu.swap.GetLastPresentCount()? > before);
+            let _ = ShowWindow(window, SW_SHOWNOACTIVATE);
+            assert!(IsWindowVisible(window).as_bool());
+            let _ = ShowWindow(window, SW_HIDE);
+        }
+        drop(menu);
+        DestroyWindow(window)?;
+    }
     Ok(())
 }

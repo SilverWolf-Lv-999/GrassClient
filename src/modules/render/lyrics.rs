@@ -7,7 +7,7 @@ mod tests;
 
 use crate::common::value::{BooleanValue, ColorValue, NumberValue, Settings};
 use crate::utility::drawing_utility::{Drawing, ink};
-use skia_safe::TextBlob;
+use skia_safe::{BlurStyle, MaskFilter, TextBlob};
 use source::Track;
 use std::{
     cell::RefCell,
@@ -20,6 +20,7 @@ pub struct Lyrics {
     pub size: NumberValue,
     pub offset: NumberValue,
     pub translation: BooleanValue,
+    pub glow: BooleanValue,
     shared: Option<Arc<Mutex<Option<Track>>>>,
     track: Option<Track>,
     layout: RefCell<Option<Layout>>,
@@ -36,7 +37,7 @@ struct Layout {
 impl Lyrics {
     pub fn new(settings: &mut Settings) -> Self {
         Self {
-            color: settings.register("LyricsColor", "Color", ColorValue::new(0xf1f7ff)),
+            color: settings.register("LyricsColor", "Color", ColorValue::new(0xfff1f7ff)),
             size: settings.register(
                 "LyricsSize",
                 "Text size",
@@ -52,6 +53,7 @@ impl Lyrics {
                 "Translation",
                 BooleanValue::new(false),
             ),
+            glow: settings.register("LyricsGlow", "Glow", BooleanValue::new(false)),
             shared: None,
             track: None,
             layout: RefCell::default(),
@@ -94,6 +96,11 @@ impl Lyrics {
     }
 
     pub fn draw(&self, d: &Drawing, width: f32, height: f32) {
+        let color = self.color.get();
+        let opacity = (color >> 24) as f32 / 255.;
+        if opacity == 0. {
+            return;
+        }
         let Some(track) = &self.track else { return };
         let time = track.time(Instant::now()) + self.offset.get() as i64;
         if time < 0 || (track.duration > 0 && time >= track.duration) {
@@ -154,9 +161,20 @@ impl Lyrics {
             .min(height * 0.44 / block);
         let (x, y) = [(0.71, 0.38), (0.29, 0.38), (0.50, 0.66)][index % 3];
         let fade = ((end - time) as f32 / (280_f32.min((end - line.start) as f32 * 0.25))).min(1.);
-        let rgb = self.color.get();
+        let rgb = color & 0xffffff;
+        let halo = if self.glow.get() {
+            MaskFilter::blur(BlurStyle::Normal, 5.5, true)
+        } else {
+            None
+        };
         let canvas = d.canvas;
         let paint = |blob: &TextBlob, w: f32, alpha: f32| {
+            let alpha = alpha * opacity;
+            if let Some(filter) = &halo {
+                let mut glow = ink(((alpha * 0.92) as u32) << 24 | rgb);
+                glow.set_mask_filter(filter.clone());
+                canvas.draw_text_blob(blob, (-w * 0.5, 12.), &glow);
+            }
             canvas.draw_text_blob(
                 blob,
                 (-w * 0.5 + 1.5, 13.5),
