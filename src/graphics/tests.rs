@@ -1,0 +1,166 @@
+use super::*;
+use crate::{
+    modules::{Category, Module},
+    ui::{Action, Page, Ui},
+    utility::drawing_utility::{Drawing, Fonts},
+};
+use skia_safe::{ImageInfo, Point};
+
+#[test]
+fn gpu_layers_and_input() -> Result<()> {
+    let mut graphics = Graphics::new()?;
+    let fonts = Fonts::load()?;
+    let info = ImageInfo::new_n32_premul((1380, 906), None);
+    let mut surface = gpu::surfaces::render_target(
+        &mut graphics.context,
+        gpu::Budgeted::No,
+        &info,
+        None,
+        SurfaceOrigin::TopLeft,
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    let mut pixels = vec![0; info.compute_min_byte_size()];
+    let mut ui = Ui::default();
+    ui.modules.tick(&mut ui.redrawHud);
+    let mut render = |ui: &mut Ui| {
+        let canvas = surface.canvas();
+        canvas.clear(Color::TRANSPARENT);
+        canvas.save();
+        canvas.scale((1.5, 1.5));
+        let draw = Drawing {
+            canvas,
+            fonts: &fonts,
+        };
+        if ui.visible {
+            ui.gui(&draw);
+        } else {
+            ui.hud(&draw, 920., 604.);
+        }
+        canvas.restore();
+        assert!(surface.read_pixels(&info, &mut pixels, info.min_row_bytes(), (0, 0)));
+        assert_eq!(pixels[3], 0);
+        if ui.visible && ui.detail.is_none() && ui.query.is_empty() && ui.pointer.x < 0. {
+            let alpha = |x: usize, y: usize| pixels[4 * (y * 1380 + x) + 3];
+            assert_eq!(alpha(760, 767), alpha(760, 200));
+        }
+        if !ui.visible
+            && ui.modules[Module::Notifcation].enabled
+            && ui.modules[Module::ArrayList].enabled
+        {
+            assert!(pixels[4 * (850 * 1380 + 1200) + 3] > 100);
+        }
+        if !ui.visible && ui.modules[Module::ArrayList].enabled {
+            let count = Module::ALL
+                .into_iter()
+                .filter(|&id| id != Module::ArrayList && ui.modules[id].enabled)
+                .count();
+            let mut last = usize::MAX;
+            for row in 0..count {
+                let y = 48 + 42 * row;
+                let width = (1080..1362)
+                    .filter(|&x| pixels[4 * (y * 1380 + x) + 3] > 0)
+                    .count();
+                assert!(width > 30 && width <= last);
+                last = width;
+            }
+        }
+        if ui.visible {
+            assert!(pixels[4 * (310 * 1380 + 640) + 3] > 128);
+        }
+        (
+            pixels[4 * (55 * 1380 + 110) + 3],
+            pixels[4 * (453 * 1380 + 699) + 3],
+            pixels.iter().all(|&v| v == 0),
+        )
+    };
+    let hit = |ui: &mut Ui, x, y| {
+        ui.pointer = Point::new(x, y);
+        ui.hit().map(|region| region.action)
+    };
+    ui.activate(Action::Toggle(Module::ClickGui));
+    render(&mut ui);
+    assert_eq!(
+        hit(&mut ui, 760., 147.),
+        Some(Action::Options(Module::Crosshair))
+    );
+    ui.activate(Action::Options(Module::Crosshair));
+    render(&mut ui);
+    assert_eq!(hit(&mut ui, 813., 205.), Some(Action::Bind));
+    assert_eq!(hit(&mut ui, 517., 417.), Some(Action::Slider(0)));
+    ui.activate(Action::Back);
+    for (page, module) in [
+        (Page::Category(Category::App), Some(Module::Watermark)),
+        (Page::Category(Category::Other), Some(Module::Clock)),
+        (Page::Category(Category::Web), None),
+        (Page::Category(Category::Misc), Some(Module::ClickGui)),
+    ] {
+        ui.activate(Action::Tab(page));
+        ui.pointer = Point::new(-1., -1.);
+        render(&mut ui);
+        assert_eq!(hit(&mut ui, 835., 147.), module.map(Action::Toggle));
+    }
+    ui.activate(Action::Tab(Page::Category(Category::App)));
+    for c in "ClickGUI".chars() {
+        ui.activate(Action::Input(c));
+    }
+    render(&mut ui);
+    assert_eq!(
+        hit(&mut ui, 835., 147.),
+        Some(Action::Toggle(Module::ClickGui))
+    );
+    assert_eq!(hit(&mut ui, 72., 451.), Some(Action::Tab(Page::Theme)));
+    ui.activate(Action::Tab(Page::Theme));
+    ui.pointer = Point::new(-1., -1.);
+    render(&mut ui);
+    assert_eq!(hit(&mut ui, 675., 131.), Some(Action::Accent(1)));
+    assert_eq!(hit(&mut ui, 517., 296.), Some(Action::Slider(5)));
+    ui.activate(Action::Tab(Page::Profiles));
+    ui.pointer = Point::new(-1., -1.);
+    render(&mut ui);
+    assert_eq!(hit(&mut ui, 838., 143.), Some(Action::Switch(6)));
+    for y in [202., 281., 360., 439., 518.] {
+        assert_eq!(hit(&mut ui, 512., y), None);
+    }
+    ui.activate(Action::Toggle(Module::Keystrokes));
+    ui.activate(Action::Toggle(Module::Mouse));
+    ui.activate(Action::Tab(Page::Category(Category::Render)));
+    ui.activate(Action::Options(Module::Keystrokes));
+    render(&mut ui);
+    assert_eq!(hit(&mut ui, 540., 305.), Some(Action::Slider(3)));
+    ui.held = ui.hit();
+    ui.pointer.x = 900.;
+    ui.move_slider();
+    assert_eq!(ui.modules.input.scale, 150.);
+    ui.held = None;
+    ui.activate(Action::Back);
+    ui.pointer = Point::new(-1., -1.);
+    render(&mut ui);
+    ui.activate(Action::Hide);
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let (watermark, crosshair, _) = render(&mut ui);
+    assert!(watermark > 0 && crosshair > 0);
+    ui.activate(Action::Toggle(Module::Crosshair));
+    ui.modules.toggle(Module::Notifcation);
+    assert_eq!(render(&mut ui).1, 0);
+    for id in Module::ALL {
+        if ui.modules[id].enabled {
+            ui.activate(Action::Toggle(id));
+        }
+    }
+    assert!(render(&mut ui).2);
+    ui.activate(Action::Toggle(Module::ClickGui));
+    for id in Module::ALL {
+        ui.activate(Action::Options(id));
+        ui.pointer = Point::new(-1., -1.);
+        render(&mut ui);
+        assert_eq!(hit(&mut ui, 780., 215.), Some(Action::Bind));
+        if id == Module::ClickGui {
+            assert_eq!(hit(&mut ui, 848., 217.), Some(Action::ClearBind));
+        }
+        ui.activate(Action::Back);
+    }
+    Ok(())
+}

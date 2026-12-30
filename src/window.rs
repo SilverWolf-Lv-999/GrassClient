@@ -1,0 +1,351 @@
+mod tray;
+
+use crate::{
+    common::config::ClientConfig,
+    graphics::Graphics,
+    modules::Module,
+    ui::{Action, Ui},
+    utility::drawing_utility::{Drawing, Fonts},
+};
+use anyhow::{Context, Result, ensure};
+use skia_safe::Point;
+use std::path::PathBuf;
+use tray::{TASKBAR_CREATED, TRAY_ACTION, TRAY_EVENT, Tray};
+use windows::{
+    Win32::{
+        Foundation::*,
+        System::LibraryLoader::GetModuleHandleW,
+        UI::{HiDpi::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
+    },
+    core::{PCWSTR, w},
+};
+
+unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    unsafe {
+        match message {
+            TRAY_EVENT if matches!(lp.0 as u32, WM_LBUTTONUP | WM_RBUTTONUP) => {
+                let _ = PostMessageW(Some(hwnd), TRAY_ACTION, wp, lp);
+                LRESULT(0)
+            }
+            msg if msg != 0 && TASKBAR_CREATED.get() == Some(&msg) => {
+                let _ = PostMessageW(Some(hwnd), TRAY_ACTION, WPARAM(0), LPARAM(0));
+                LRESULT(0)
+            }
+            WM_NCHITTEST if GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TRANSPARENT.0 != 0 => {
+                LRESULT(HTTRANSPARENT as isize)
+            }
+            WM_MOUSEACTIVATE
+                if GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_NOACTIVATE.0 != 0 =>
+            {
+                LRESULT(MA_NOACTIVATE as isize)
+            }
+            WM_DISPLAYCHANGE | WM_DPICHANGED | WM_CAPTURECHANGED | WM_KILLFOCUS | WM_CLOSE => {
+                let _ = PostMessageW(Some(hwnd), WM_APP, WPARAM(message as usize), LPARAM(0));
+                LRESULT(0)
+            }
+            WM_DESTROY => {
+                PostQuitMessage(0);
+                LRESULT(0)
+            }
+            _ => DefWindowProcW(hwnd, message, wp, lp),
+        }
+    }
+}
+
+pub fn run() -> Result<()> {
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let instance = GetModuleHandleW(None)?.into();
+        let class = w!("GrassClient.Window");
+        let icon = LoadIconW(Some(instance), PCWSTR(std::ptr::without_provenance(1)))?;
+        ensure!(
+            RegisterClassW(&WNDCLASSW {
+                hInstance: instance,
+                hIcon: icon,
+                lpszClassName: class,
+                lpfnWndProc: Some(procedure),
+                hCursor: LoadCursorW(None, IDC_ARROW)?,
+                ..Default::default()
+            }) != 0,
+            "Window registration failed"
+        );
+        let mut graphics = Graphics::new()?;
+        let fonts = Fonts::load()?;
+        let style = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST;
+        let hud = CreateWindowExW(
+            style | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_LAYERED,
+            class,
+            w!("Grass Client HUD"),
+            WS_POPUP | WS_DISABLED,
+            0,
+            0,
+            1,
+            1,
+            None,
+            None,
+            Some(instance),
+            None,
+        )?;
+        SetLayeredWindowAttributes(hud, COLORREF(0), 255, LWA_ALPHA)?;
+        let gui = CreateWindowExW(
+            style | WS_EX_TOOLWINDOW,
+            class,
+            w!("Grass Client"),
+            WS_POPUP,
+            0,
+            0,
+            1,
+            1,
+            None,
+            None,
+            Some(instance),
+            None,
+        )?;
+        let tray = Tray::new(gui, icon)?;
+        let config = ClientConfig(
+            PathBuf::from(std::env::var_os("LOCALAPPDATA").context("LOCALAPPDATA is not set")?)
+                .join("GrassClient")
+                .join("binds.ini"),
+        );
+        let mut ui = Ui::default();
+        config.load(&mut ui.modules, &mut ui.keepBackground);
+        ui.visible = true;
+        let mut message = MSG::default();
+        'display: loop {
+            let (w, h) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+            let scale = (GetDpiForWindow(hud) as f32 / 96.)
+                .min(w as f32 / 940.)
+                .min(h as f32 / 630.);
+            let mut work = RECT::default();
+            if SystemParametersInfoW(
+                SPI_GETWORKAREA,
+                0,
+                Some((&raw mut work).cast()),
+                SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS::default(),
+            )
+            .is_ok()
+            {
+                ui.modules.notifcation.inset = Point::new(
+                    (w - work.right).max(0) as f32 / scale,
+                    (h - work.bottom).max(0) as f32 / scale,
+                );
+            }
+            let (gw, gh) = ((920. * scale).round() as i32, (604. * scale).round() as i32);
+            SetWindowPos(hud, Some(HWND_TOPMOST), 0, 0, w, h, SWP_NOACTIVATE)?;
+            SetWindowPos(
+                gui,
+                Some(HWND_TOPMOST),
+                (w - gw) / 2,
+                (h - gh) / 2,
+                gw,
+                gh,
+                SWP_NOACTIVATE,
+            )?;
+            let mut overlay = graphics.layer(hud, w, h)?;
+            let mut menu = graphics.layer(gui, gw, gh)?;
+            ui.redrawHud = true;
+            ui.dirty = true;
+            let mut first = true;
+            loop {
+                let was_visible = ui.visible;
+                while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
+                    let wp = message.wParam.0;
+                    let lp = message.lParam.0;
+                    match message.message {
+                        WM_QUIT => break 'display,
+                        WM_APP if wp == WM_CLOSE as usize => ui.activate(Action::Close),
+                        WM_APP if wp == WM_KILLFOCUS as usize => {
+                            ui.binding = false;
+                            ui.searching = false;
+                            ui.dirty = true;
+                        }
+                        WM_APP if wp == WM_CAPTURECHANGED as usize => {
+                            if GetCapture() != gui {
+                                ui.held = None;
+                                ui.dirty = true;
+                            }
+                        }
+                        WM_APP if message.hwnd == hud => continue 'display,
+                        TRAY_ACTION if lp == 0 && message.hwnd == gui => {
+                            tray.show();
+                        }
+                        TRAY_ACTION if message.hwnd == gui => {
+                            let command = if lp as u32 == WM_RBUTTONUP {
+                                tray.menu(ui.visible)?
+                            } else {
+                                1
+                            };
+                            match command {
+                                1 => ui.activate(if ui.visible {
+                                    Action::Hide
+                                } else {
+                                    Action::Toggle(Module::ClickGui)
+                                }),
+                                2 => break 'display,
+                                _ => {}
+                            }
+                        }
+                        WM_KEYDOWN | WM_SYSKEYDOWN if ui.binding && message.hwnd == gui => {
+                            if lp & (1 << 30) == 0 {
+                                let key = crate::utility::input_utility::message_key(wp as u16, lp);
+                                if key != VK_PROCESSKEY.0 {
+                                    ui.bind_key(key);
+                                }
+                            }
+                        }
+                        WM_KEYDOWN if wp == VK_DELETE.0 as usize && ui.detail.is_some() => {
+                            ui.activate(Action::ClearBind);
+                        }
+                        WM_KEYDOWN if wp == VK_ESCAPE.0 as usize && lp & (1 << 30) == 0 => {
+                            if ui.detail.is_some() {
+                                ui.activate(Action::Back);
+                            } else if ui.searching || !ui.query.is_empty() {
+                                ui.activate(Action::Clear);
+                                ui.searching = false;
+                            } else {
+                                ui.activate(Action::Hide);
+                            }
+                        }
+                        WM_CHAR if ui.searching => {
+                            if let Some(c) = char::from_u32(wp as u32) {
+                                ui.activate(Action::Input(c));
+                            }
+                        }
+                        WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_RBUTTONDOWN if message.hwnd == gui => {
+                            ui.pointer = Point::new(
+                                (lp as i16) as f32 / scale,
+                                ((lp >> 16) as i16) as f32 / scale,
+                            );
+                            ui.dirty = true;
+                            if message.message != WM_MOUSEMOVE {
+                                ui.binding = false;
+                                ui.bindError = None;
+                            }
+                            if message.message == WM_MOUSEMOVE {
+                                ui.move_slider();
+                                let _ = TrackMouseEvent(&mut TRACKMOUSEEVENT {
+                                    cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                                    dwFlags: TME_LEAVE,
+                                    hwndTrack: gui,
+                                    ..Default::default()
+                                });
+                            } else if message.message == WM_RBUTTONDOWN {
+                                if let Some(Action::Toggle(module) | Action::Options(module)) =
+                                    ui.hit().map(|hit| hit.action)
+                                {
+                                    ui.activate(Action::Options(module));
+                                }
+                            } else if let Some(region) = ui.hit() {
+                                match region.action {
+                                    Action::Drag => {
+                                        ui.searching = false;
+                                        SendMessageW(
+                                            gui,
+                                            WM_NCLBUTTONDOWN,
+                                            Some(WPARAM(HTCAPTION as usize)),
+                                            Some(LPARAM(
+                                                (message.pt.x as u16 as isize)
+                                                    | ((message.pt.y as u16 as isize) << 16),
+                                            )),
+                                        );
+                                    }
+                                    action => {
+                                        if matches!(action, Action::Slider(_)) {
+                                            SetCapture(gui);
+                                            ui.held = Some(region);
+                                        }
+                                        ui.activate(action);
+                                    }
+                                }
+                            } else {
+                                ui.searching = false;
+                            }
+                        }
+                        WM_LBUTTONUP if ui.held.is_some() => {
+                            ui.held = None;
+                            let _ = ReleaseCapture();
+                            ui.dirty = true;
+                        }
+                        0x02a3 => {
+                            ui.pointer = Point::new(-1., -1.);
+                            ui.dirty = true;
+                        }
+                        _ => {
+                            let _ = TranslateMessage(&message);
+                            DispatchMessageW(&message);
+                        }
+                    }
+                }
+                if ui.configChanged {
+                    ui.configChanged = false;
+                    if config.save(&ui.modules, ui.keepBackground).is_err() {
+                        ui.bindError = Some("Could not save settings");
+                        ui.dirty = true;
+                    }
+                }
+                if ui.exitRequested {
+                    break 'display;
+                }
+                if ui.binding
+                    && GetForegroundWindow() == gui
+                    && GetAsyncKeyState(VK_RSHIFT.0.into()) < 0
+                {
+                    ui.bind_key(VK_RSHIFT.0);
+                }
+                ui.poll_binds(|key| GetAsyncKeyState(key.into()) < 0);
+                if let Some(enabled) = ui.modules.pendingSound.take() {
+                    crate::utility::sound_utility::play_toggle(enabled);
+                }
+                if was_visible != ui.visible {
+                    if ui.held.take().is_some() {
+                        let _ = ReleaseCapture();
+                    }
+                    let _ = ShowWindow(gui, if ui.visible { SW_SHOW } else { SW_HIDE });
+                    if ui.visible {
+                        let _ = SetForegroundWindow(gui);
+                    }
+                }
+                let mut wait = ui.modules.tick(&mut ui.redrawHud);
+                if ui.binding || ui.modules.has_binds() {
+                    wait = wait.min(16);
+                }
+                if ui.redrawHud {
+                    graphics.draw(&mut overlay, scale, |canvas| {
+                        ui.hud(
+                            &Drawing {
+                                canvas,
+                                fonts: &fonts,
+                            },
+                            w as f32 / scale,
+                            h as f32 / scale,
+                        );
+                    })?;
+                    ui.redrawHud = false;
+                }
+                if ui.visible && ui.dirty {
+                    graphics.draw(&mut menu, scale, |canvas| {
+                        ui.gui(&Drawing {
+                            canvas,
+                            fonts: &fonts,
+                        })
+                    })?;
+                    if ui.dirty {
+                        wait = 0;
+                    }
+                }
+                if first {
+                    first = false;
+                    let _ = ShowWindow(hud, SW_SHOWNOACTIVATE);
+                    if ui.visible {
+                        let _ = ShowWindow(gui, SW_SHOW);
+                    }
+                }
+                MsgWaitForMultipleObjectsEx(None, wait, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            }
+        }
+        drop(tray);
+        let _ = DestroyWindow(gui);
+        let _ = DestroyWindow(hud);
+        Ok(())
+    }
+}

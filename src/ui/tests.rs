@@ -1,0 +1,142 @@
+use super::*;
+
+#[test]
+fn click_gui_releases_itself_without_closing_the_window() {
+    let mut ui = Ui::default();
+    assert_eq!(ui.modules[Module::ClickGui].category, Category::Misc);
+    for module in Module::ALL {
+        if module != Module::ClickGui {
+            ui.activate(Action::Toggle(module));
+        }
+        let before = Module::ALL.map(|id| ui.modules[id].enabled);
+        for _ in 0..2 {
+            ui.activate(Action::Toggle(Module::ClickGui));
+            assert!(ui.visible);
+            assert!(!ui.modules[Module::ClickGui].enabled);
+            assert_eq!(Module::ALL.map(|id| ui.modules[id].enabled), before);
+        }
+        ui.activate(Action::Hide);
+        assert!(!ui.visible);
+    }
+}
+
+#[test]
+fn settings_update_module_state_and_hud_independently() {
+    let mut ui = Ui::default();
+    ui.activate(Action::Toggle(Module::ClickGui));
+    ui.activate(Action::Switch(0));
+    assert!(ui.modules.crosshair.centerDot);
+    ui.activate(Action::Switch(2));
+    assert!(!ui.modules.clock.seconds);
+    ui.dirty = false;
+    ui.redrawHud = false;
+    ui.modules.tick(&mut ui.redrawHud);
+    assert!(ui.redrawHud);
+    assert!(!ui.dirty);
+    ui.redrawHud = false;
+    ui.activate(Action::Switch(4));
+    assert!(!ui.tiltEnabled);
+    assert!(!ui.redrawHud);
+}
+
+#[test]
+fn capture_rebind_clear_and_cancel() {
+    use windows::Win32::UI::Input::KeyboardAndMouse::*;
+    let mut ui = Ui::default();
+    ui.activate(Action::Toggle(Module::ClickGui));
+    ui.activate(Action::Options(Module::Mouse));
+    ui.activate(Action::Bind);
+    ui.bind_key(VK_INSERT.0);
+    assert!(ui.binding && ui.bindError.is_some());
+    assert_eq!(ui.modules[Module::Mouse].bind, None);
+    ui.bind_key(VK_F8.0);
+    assert!(!ui.binding);
+    ui.poll_binds(|key| key == VK_F8.0);
+    assert!(!ui.modules[Module::Mouse].enabled);
+    ui.poll_binds(|_| false);
+    for _ in 0..3 {
+        ui.poll_binds(|key| key == VK_F8.0);
+        assert!(ui.modules[Module::Mouse].enabled);
+    }
+    ui.activate(Action::Bind);
+    ui.bind_key(VK_ESCAPE.0);
+    assert_eq!(ui.modules[Module::Mouse].bind, Some(VK_F8.0));
+    ui.activate(Action::Bind);
+    ui.bind_key(VK_F9.0);
+    ui.poll_binds(|_| false);
+    ui.poll_binds(|key| key == VK_F8.0);
+    assert!(ui.modules[Module::Mouse].enabled);
+    ui.activate(Action::Bind);
+    ui.bind_key(VK_DELETE.0);
+    assert_eq!(ui.modules[Module::Mouse].bind, None);
+    ui.activate(Action::Options(Module::ClickGui));
+    ui.activate(Action::ClearBind);
+    assert!(!ui.modules.has_binds());
+}
+
+#[test]
+fn search_and_capture_suppress_hotkeys() {
+    use windows::Win32::UI::Input::KeyboardAndMouse::*;
+    let mut ui = Ui::default();
+    ui.activate(Action::Toggle(Module::ClickGui));
+    ui.activate(Action::Search);
+    ui.poll_binds(|key| key == VK_INSERT.0);
+    assert!(ui.visible);
+    ui.poll_binds(|_| false);
+    ui.activate(Action::Options(Module::Watermark));
+    ui.activate(Action::Bind);
+    ui.poll_binds(|key| key == VK_INSERT.0);
+    assert!(ui.visible && ui.binding);
+    ui.bind_key(VK_ESCAPE.0);
+    ui.poll_binds(|_| false);
+    ui.poll_binds(|key| key == VK_INSERT.0);
+    assert!(!ui.visible);
+    ui.poll_binds(|_| false);
+    ui.poll_binds(|key| key == VK_INSERT.0);
+    assert!(ui.visible && !ui.modules[Module::ClickGui].enabled);
+}
+
+#[test]
+fn right_shift_is_distinct_and_can_reopen_click_gui() {
+    use crate::utility::input_utility::{key_name, message_key};
+    use windows::Win32::UI::Input::KeyboardAndMouse::*;
+    let right = message_key(VK_SHIFT.0, 0x36 << 16);
+    let left = message_key(VK_SHIFT.0, 0x2a << 16);
+    assert_eq!(right, VK_RSHIFT.0);
+    assert_eq!(message_key(VK_PROCESSKEY.0, 0x36 << 16), right);
+    assert_eq!(message_key(VK_SHIFT.0, 0x136 << 16), right);
+    assert_eq!(left, VK_LSHIFT.0);
+    assert_eq!(key_name(right), "Right Shift");
+    assert_eq!(key_name(left), "Left Shift");
+    let mut ui = Ui::default();
+    ui.activate(Action::Toggle(Module::ClickGui));
+    ui.activate(Action::Options(Module::ClickGui));
+    ui.activate(Action::Bind);
+    ui.bind_key(right);
+    ui.poll_binds(|key| key == right);
+    assert!(ui.visible);
+    ui.poll_binds(|key| key == left);
+    assert!(ui.visible);
+    ui.poll_binds(|key| key == right);
+    assert!(!ui.visible);
+    ui.poll_binds(|_| false);
+    ui.poll_binds(|key| key == right);
+    assert!(ui.visible);
+}
+
+#[test]
+fn close_respects_background_setting() {
+    let mut ui = Ui::default();
+    ui.activate(Action::Toggle(Module::ClickGui));
+    ui.activate(Action::Close);
+    assert!(!ui.visible && !ui.exitRequested);
+    ui.activate(Action::Toggle(Module::ClickGui));
+    ui.activate(Action::Tab(Page::Profiles));
+    ui.activate(Action::Switch(6));
+    assert!(!ui.keepBackground && ui.configChanged);
+    ui.activate(Action::Hide);
+    assert!(!ui.exitRequested);
+    ui.activate(Action::Toggle(Module::ClickGui));
+    ui.activate(Action::Close);
+    assert!(ui.exitRequested);
+}

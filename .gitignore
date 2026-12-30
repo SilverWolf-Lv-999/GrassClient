@@ -1,0 +1,8 @@
+.idea/
+.tidea/
+.vscode/
+.github/
+.test/
+target/
+test/
+preview/
