@@ -4,7 +4,6 @@ mod app;
 mod bind;
 mod misc;
 mod modules_manager;
-mod other;
 mod render;
 mod web;
 
@@ -38,7 +37,6 @@ pub enum Module {
     Crosshair,
     Keystrokes,
     Mouse,
-    Clock,
     ClickGui,
     Notifcation,
     Lyrics,
@@ -46,13 +44,12 @@ pub enum Module {
 }
 
 impl Module {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 9] = [
         Self::Watermark,
         Self::ArrayList,
         Self::Crosshair,
         Self::Keystrokes,
         Self::Mouse,
-        Self::Clock,
         Self::ClickGui,
         Self::Notifcation,
         Self::Lyrics,

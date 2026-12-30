@@ -1,6 +1,6 @@
 use super::{ACCENTS, Action, Page, Region, Ui};
 use crate::common::value::Value;
-use crate::modules::{Category, Module};
+use crate::modules::Module;
 use crate::utility::drawing_utility::{Drawing, ink};
 use crate::utility::input_utility::key_name;
 use skia_safe::{Contains, Matrix, Point, Rect};
@@ -202,9 +202,10 @@ impl Ui {
             rows.push((self.modules[module].name, Action::Toggle(module), None));
         }
         if let Some(settings) = settings {
-            for setting in settings.iter() {
+            for setting in settings.visible() {
                 let action = match &setting.value {
                     Value::Bind(_) => Action::Bind,
+                    Value::Mode(mode) => Action::Select(setting.key, mode.get()),
                     Value::Boolean(_) => Action::Switch(setting.key),
                     Value::Number(_) => Action::Slider(setting.key),
                     Value::Color(_) => {
@@ -239,15 +240,24 @@ impl Ui {
                 rows.push((self.modules[module].name, Action::Toggle(module), None));
             }
             if rows.is_empty() {
-                if query.is_empty() {
+                if query.is_empty()
+                    && let Page::Category(category) = self.tab
+                {
                     d.symbol(
-                        &self.icons.pages[Category::Web as usize],
+                        &self.icons.pages[category as usize],
                         515.,
                         299.,
                         44.,
                         0x80ffffff,
                     );
-                    d.text("No Web modules yet", 515., 355., 16., MUTED, 0.5);
+                    d.text(
+                        &format!("No {} modules yet", category.name()),
+                        515.,
+                        355.,
+                        16.,
+                        MUTED,
+                        0.5,
+                    );
                 } else {
                     d.icon("\u{e721}", 515., 297., 28., MUTED);
                     d.text("No matching modules", 515., 340., 16., MUTED, 0.5);
@@ -271,7 +281,11 @@ impl Ui {
             if index > 0 {
                 d.line((164., y), (866., y), 1., 0x0fffffff);
             }
-            if !matches!(action, Action::Slider(_) | Action::Color(_)) && region(bounds, action) {
+            if !matches!(
+                action,
+                Action::Slider(_) | Action::Color(_) | Action::Select(..)
+            ) && region(bounds, action)
+            {
                 d.round(bounds, 14., 0x0fffffff);
             }
             match action {
@@ -331,6 +345,28 @@ impl Ui {
                         12.5,
                         &ink(if on || t > 0.2 { accent } else { 0xff99999e }),
                     );
+                }
+                Action::Select(key, selected) => {
+                    let Some(Value::Mode(mode)) = setting else {
+                        continue;
+                    };
+                    d.text(label, 166., mid, 16., WHITE, 0.);
+                    let mut right = 866.;
+                    for &option in mode.options.iter().rev() {
+                        let width = (d.text(option, 0., 0., 15., 0, 0.) + 32.).max(76.);
+                        let bounds = Rect::from_xywh(right - width, mid - 17., width, 34.);
+                        let hover = region(bounds, Action::Select(key, option));
+                        let (bg, fg) = if option == selected {
+                            (accent, 0xff121218)
+                        } else if hover {
+                            (0x22ffffff, WHITE)
+                        } else {
+                            (0x86000000, MUTED)
+                        };
+                        d.round(bounds, 11., bg);
+                        d.text(option, right - width / 2., mid, 15., fg, 0.5);
+                        right -= width + 6.;
+                    }
                 }
                 Action::Bind => {
                     let Some(Value::Bind(bind)) = setting else {

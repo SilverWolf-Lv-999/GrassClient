@@ -1,7 +1,8 @@
 mod color;
+mod mode;
 mod number;
 pub use color::ColorValue;
-
+pub use mode::ModeValue;
 pub use number::NumberValue;
 use std::{cell::Cell, rc::Rc};
 
@@ -26,6 +27,7 @@ pub type BindValue = Shared<Option<u16>>;
 #[derive(Clone)]
 pub enum Value {
     Boolean(BooleanValue),
+    Mode(ModeValue),
     Number(NumberValue),
     Color(ColorValue),
     Bind(BindValue),
@@ -39,13 +41,13 @@ macro_rules! value_types {
     )*};
 }
 
-value_types!(BooleanValue=>Boolean, NumberValue=>Number, ColorValue=>Color, BindValue=>Bind);
+value_types!(BooleanValue=>Boolean, ModeValue=>Mode, NumberValue=>Number, ColorValue=>Color, BindValue=>Bind);
 
-#[derive(Clone)]
 pub struct Setting {
     pub key: &'static str,
     pub name: &'static str,
     pub value: Value,
+    condition: Option<Box<dyn Fn() -> bool>>,
 }
 
 #[derive(Default)]
@@ -63,8 +65,26 @@ impl Settings {
             key,
             name,
             value: value.clone().into(),
+            condition: None,
         });
         value
+    }
+
+    pub fn register_if<T: Clone + Into<Value>>(
+        &mut self,
+        key: &'static str,
+        name: &'static str,
+        value: T,
+        condition: impl Fn() -> bool + 'static,
+    ) -> T {
+        let value = self.register(key, name, value);
+        self.0.last_mut().unwrap().condition = Some(Box::new(condition));
+        value
+    }
+
+    pub fn visible(&self) -> impl Iterator<Item = &Setting> {
+        self.iter()
+            .filter(|s| s.condition.as_ref().is_none_or(|condition| condition()))
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &Setting> {

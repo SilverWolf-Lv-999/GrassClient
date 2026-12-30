@@ -2,7 +2,6 @@ use super::{
     Category, Module, ModuleEvent, ModuleInfo,
     app::{ArrayList, Watermark},
     misc::ClickGui,
-    other::Clock,
     render::{Crosshair, DynamicIsLand, InputStyle, Keystrokes, Lyrics, Mouse, Notifcation},
 };
 use crate::common::value::{BindValue, Settings};
@@ -16,7 +15,7 @@ pub struct ModulesManager {
     arrayList: ArrayList,
     pub(super) entries: [ModuleInfo; Module::ALL.len()],
     pub crosshair: Crosshair,
-    pub clock: Clock,
+    pub watermark: Watermark,
     pub input: InputStyle,
     keystrokes: Keystrokes,
     mouse: Mouse,
@@ -35,7 +34,6 @@ impl Default for ModulesManager {
                 Module::Crosshair => (Category::Render, "Crosshair", true),
                 Module::Keystrokes => (Category::Render, "Keystrokes", false),
                 Module::Mouse => (Category::Render, "Mouse", false),
-                Module::Clock => (Category::Other, "Clock", true),
                 Module::ClickGui => (Category::Misc, "ClickGui", false),
                 Module::Lyrics => (Category::Render, "Lyrics", false),
                 Module::Notifcation => (Category::Render, "Notifcation", true),
@@ -61,7 +59,7 @@ impl Default for ModulesManager {
         }
         Self {
             crosshair: Crosshair::new(&mut entries[Module::Crosshair as usize].settings),
-            clock: Clock::new(&mut entries[Module::Clock as usize].settings),
+            watermark: Watermark::new(&mut entries[Module::Watermark as usize].settings),
             lyrics: Lyrics::new(&mut entries[Module::Lyrics as usize].settings),
             island: DynamicIsLand::default(),
             input,
@@ -130,8 +128,8 @@ impl ModulesManager {
 
     pub fn tick(&mut self, redraw: &mut bool) -> u32 {
         let mut wait = u32::MAX;
-        if self[Module::Clock].enabled {
-            wait = self.clock.tick(redraw);
+        if self[Module::Watermark].enabled {
+            wait = self.watermark.tick(redraw);
         }
         if self[Module::Keystrokes].enabled {
             *redraw |= self.keystrokes.tick();
@@ -158,13 +156,8 @@ impl ModulesManager {
     }
 
     pub fn draw(&self, d: &Drawing, width: f32, height: f32, accent: u32) {
-        let watermark = &self[Module::Watermark];
-        if watermark.enabled {
-            Watermark::draw(d);
-        }
-        if self[Module::Clock].enabled {
-            self.clock
-                .draw(d, if watermark.enabled { 156. } else { 18. });
+        if self[Module::Watermark].enabled {
+            self.watermark.draw(d);
         }
         if self[Module::ArrayList].enabled {
             self.arrayList.draw(d, self, width, accent);

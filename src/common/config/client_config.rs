@@ -37,6 +37,9 @@ impl ClientConfig {
                 continue;
             };
             match &setting.value {
+                Value::Mode(v) => {
+                    v.set(raw);
+                }
                 Value::Boolean(v) => {
                     if matches!(raw, "0" | "1") {
                         v.set(raw == "1")
@@ -88,6 +91,7 @@ impl ClientConfig {
             let key = setting.key;
             match &setting.value {
                 Value::Bind(v) => writeln!(text, "{key}={}", v.get().unwrap_or_default()),
+                Value::Mode(v) => writeln!(text, "{key}={}", v.get()),
                 Value::Boolean(v) => writeln!(text, "{key}={}", u8::from(v.get())),
                 Value::Number(v) => writeln!(text, "{key}={}", v.get()),
                 Value::Color(v) => writeln!(text, "{key}={:08X}", v.get()),

@@ -168,7 +168,7 @@ fn gpu_layers_and_input() -> Result<()> {
     ui.activate(Action::Back);
     for (page, module) in [
         (Page::Category(Category::App), Some(Module::Watermark)),
-        (Page::Category(Category::Other), Some(Module::Clock)),
+        (Page::Category(Category::Other), None),
         (Page::Category(Category::Web), None),
         (Page::Category(Category::Misc), Some(Module::ClickGui)),
     ] {
@@ -178,6 +178,46 @@ fn gpu_layers_and_input() -> Result<()> {
         assert_eq!(hit(&mut ui, 835., 147.), module.map(Action::Toggle));
     }
     ui.activate(Action::Tab(Page::Category(Category::App)));
+    ui.activate(Action::Options(Module::Watermark));
+    render(&mut ui);
+    assert_eq!(
+        hit(&mut ui, 830., 365.),
+        Some(Action::Switch("WatermarkClock"))
+    );
+    assert_eq!(
+        hit(&mut ui, 830., 439.),
+        Some(Action::Switch("ClockSeconds"))
+    );
+    assert_eq!(
+        hit(&mut ui, 830., 513.),
+        Some(Action::Switch("Clock24Hour"))
+    );
+    ui.activate(Action::Switch("WatermarkClock"));
+    render(&mut ui);
+    assert_eq!(hit(&mut ui, 830., 439.), None);
+    assert_eq!(hit(&mut ui, 830., 513.), None);
+    ui.activate(Action::Switch("WatermarkClock"));
+    assert_eq!(
+        hit(&mut ui, 830., 291.),
+        Some(Action::Select("WatermarkMode", "icon"))
+    );
+    ui.redrawHud = false;
+    ui.configChanged = false;
+    ui.activate(Action::Select("WatermarkMode", "icon"));
+    render(&mut ui);
+    assert!(ui.redrawHud && ui.configChanged);
+    assert_eq!(
+        hit(&mut ui, 515., 379.),
+        Some(Action::Slider("WatermarkSize"))
+    );
+    assert_eq!(hit(&mut ui, 830., 439.), None);
+    assert_eq!(hit(&mut ui, 830., 513.), None);
+    assert_eq!(
+        hit(&mut ui, 745., 291.),
+        Some(Action::Select("WatermarkMode", "text"))
+    );
+    ui.activate(Action::Select("WatermarkMode", "text"));
+    ui.activate(Action::Back);
     for c in "ClickGUI".chars() {
         ui.activate(Action::Input(c));
     }
@@ -232,6 +272,18 @@ fn gpu_layers_and_input() -> Result<()> {
         }
     }
     assert!(render(&mut ui).2);
+    ui.activate(Action::Toggle(Module::Watermark));
+    let with_clock = render(&mut ui).3;
+    ui.modules.watermark.clock.set(false);
+    let text = render(&mut ui).3;
+    assert!(with_clock > text && text > 0);
+    ui.modules.watermark.mode.set("icon");
+    ui.modules.watermark.size.set(32.);
+    let small = render(&mut ui);
+    assert!(small.0 == 0 && small.3 > 0);
+    ui.modules.watermark.size.set(64.);
+    assert!(render(&mut ui).3 > small.3 * 3);
+    ui.activate(Action::Toggle(Module::Watermark));
     ui.activate(Action::Toggle(Module::DynamicIsLand));
     let idle = render(&mut ui).3;
     assert!(idle > 0);

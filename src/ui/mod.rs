@@ -53,6 +53,7 @@ pub enum Action {
     Color(&'static str),
     Picker(&'static str, ColorPart),
     Switch(&'static str),
+    Select(&'static str, &'static str),
     Slider(&'static str),
     Search,
     Input(char),
@@ -272,6 +273,14 @@ impl Ui {
             Action::Accent(i) => {
                 self.accent = i;
                 self.redrawHud = true;
+            }
+            Action::Select(key, option) => {
+                if let Some(Value::Mode(mode)) = self.settings().and_then(|s| s.get(key))
+                    && mode.set(option)
+                {
+                    self.redrawHud |= self.detail.is_some();
+                    self.configChanged = true;
+                }
             }
             Action::Switch(key) => {
                 if let Some(Value::Boolean(value)) = self.settings().and_then(|s| s.get(key)) {

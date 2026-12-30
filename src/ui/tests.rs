@@ -27,9 +27,9 @@ fn settings_update_module_state_and_hud_independently() {
     ui.activate(Action::Options(Module::Crosshair));
     ui.activate(Action::Switch("CrosshairCenterDot"));
     assert!(ui.modules.crosshair.centerDot.get());
-    ui.activate(Action::Options(Module::Clock));
+    ui.activate(Action::Options(Module::Watermark));
     ui.activate(Action::Switch("ClockSeconds"));
-    assert!(!ui.modules.clock.seconds.get());
+    assert!(!ui.modules.watermark.seconds.get());
     ui.dirty = false;
     ui.redrawHud = false;
     ui.modules.tick(&mut ui.redrawHud);
