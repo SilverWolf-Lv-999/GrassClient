@@ -3,25 +3,29 @@ use super::{
     lines::Sheet,
     media::{Playback, Player, wall_time},
 };
+use crate::utility::sound_utility::media_thread;
 use serde_json::Value;
 use std::{
     fs,
-    sync::{Arc, Mutex, Weak},
+    sync::{Arc, Mutex, Weak, mpsc},
     thread,
     time::{Duration, Instant, SystemTime},
 };
 use windows::{
     Foundation::Uri,
+    Media::Control::GlobalSystemMediaTransportControlsSessionMediaProperties as Properties,
     Web::Http::{
         Filters::{HttpBaseProtocolFilter, HttpCookieUsageBehavior},
         HttpClient,
     },
-    Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize},
     core::{HSTRING, Result},
 };
 
 #[derive(Clone)]
-pub(super) struct Track {
+pub(in crate::modules::render) struct Track {
+    pub title: Arc<str>,
+    pub cover: Option<Arc<str>>,
+    pub properties: Option<Properties>,
     pub sheet: Arc<Sheet>,
     pub position: i64,
     pub sampled: Instant,
@@ -42,12 +46,27 @@ impl Track {
 
 type Target = Weak<Mutex<Option<Track>>>;
 
+#[derive(Clone)]
 struct Source {
     client: HttpClient,
     target: Target,
 }
 
 impl Source {
+    fn request<T: Send + 'static>(
+        &self,
+        fetch: impl FnOnce(&Self) -> Option<T> + Send + 'static,
+    ) -> mpsc::Receiver<T> {
+        let (tx, rx) = mpsc::channel();
+        let source = self.clone();
+        media_thread("Grass-Lyrics-Request", move || {
+            if let Some(value) = fetch(&source) {
+                let _ = tx.send(value);
+            }
+        });
+        rx
+    }
+
     fn get(&self, url: &str) -> Option<Value> {
         if self.target.strong_count() == 0 {
             return None;
@@ -131,8 +150,8 @@ impl Source {
                         && (state.song.duration == 0
                             || state.song.duration.abs_diff(playback.song.duration) > 1500))
                 {
-                    self.publish(None);
                     state = Selection {
+                        title: Arc::from(playback.song.title.as_str()),
                         song: playback.song.clone(),
                         ..Selection::default()
                     };
@@ -150,12 +169,16 @@ impl Source {
 #[derive(Default)]
 #[allow(non_snake_case)]
 struct Selection {
+    title: Arc<str>,
     song: Song,
     versions: Vec<Song>,
     history: Option<SystemTime>,
     selected: Song,
     retry: Option<Instant>,
-    sheet: Option<Arc<Sheet>>,
+    search: Option<mpsc::Receiver<Vec<Song>>>,
+    pending: Option<mpsc::Receiver<Arc<Sheet>>>,
+    sheet: Arc<Sheet>,
+    loaded: bool,
     started: i64,
     clock: Clock,
 }
@@ -209,28 +232,35 @@ impl Selection {
     ) {
         let now = Instant::now();
         let wall = wall_time();
-        let resolve = changed || (self.versions.is_empty() && self.retry.is_none_or(|t| now >= t));
+        let mut resolve =
+            changed || (self.versions.is_empty() && self.retry.is_none_or(|t| now >= t));
+        if let Some(search) = &self.search
+            && let Ok(versions) = search.try_recv()
+        {
+            self.versions = versions;
+            self.search = None;
+            resolve = true;
+        }
         if resolve {
             let local = catalog
                 .songs
                 .get(&self.song.title.to_lowercase())
                 .map_or(&[][..], Vec::as_slice);
-            let mut versions = self.song.matches(local);
+            let versions = self.song.matches(local);
             if versions.is_empty()
                 && self.versions.is_empty()
                 && self.retry.is_none_or(|t| now >= t)
             {
                 self.retry = Some(now + Duration::from_secs(15));
-                versions = source.search(&self.song).unwrap_or_default();
+                let song = self.song.clone();
+                self.search = Some(source.request(move |s| s.search(&song)));
             }
             if !versions.is_empty() {
+                self.search = None;
                 self.versions = versions
             }
         }
-        if self.versions.is_empty() {
-            return;
-        }
-        if resolve || refresh {
+        if !self.versions.is_empty() && (resolve || refresh) {
             let modified = fs::metadata(&catalog.history)
                 .and_then(|m| m.modified())
                 .ok();
@@ -253,30 +283,43 @@ impl Selection {
                             })
                         })
                 };
-                let Some(next) = next else {
-                    self.selected = Song::default();
-                    self.sheet = None;
-                    source.publish(None);
-                    return;
-                };
-                if self.selected.id != next.id {
-                    self.selected = next.clone();
+                let id = next.map_or(0, |song| song.id);
+                if self.selected.id != id {
+                    self.selected = next.cloned().unwrap_or_default();
                     self.retry = None;
-                    self.sheet = None;
+                    self.pending = None;
+                    self.sheet = Arc::default();
+                    self.loaded = false;
                     self.started = 0;
                     self.clock = Clock::default();
-                    source.publish(None);
                 }
-                if let Some((id, start)) = play
-                    && id == next.id
+                if let Some((played, start)) = play
+                    && played == id
                     && start <= wall
                 {
                     self.started = start
                 }
             }
         }
-        if self.selected.id == 0 {
-            return;
+        if let Some(pending) = &self.pending {
+            match pending.try_recv() {
+                Ok(sheet) => {
+                    self.sheet = sheet;
+                    self.loaded = true;
+                    self.pending = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => self.pending = None,
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+        }
+        if self.selected.id != 0
+            && !self.loaded
+            && self.pending.is_none()
+            && self.retry.is_none_or(|t| now >= t)
+        {
+            let id = self.selected.id;
+            self.retry = Some(now + Duration::from_secs(15));
+            self.pending = Some(source.request(move |s| s.lyrics(id)));
         }
         let duration = if self.song.duration > 0 {
             self.song.duration
@@ -284,43 +327,32 @@ impl Selection {
             self.selected.duration
         };
         let position = self.clock.update(now, &media, self.started, wall, duration);
-        if let Some(sheet) = &self.sheet {
-            if sheet.original.is_empty() && sheet.timed.is_empty() {
-                return;
-            }
-            source.publish(Some(Track {
-                sheet: sheet.clone(),
-                position,
-                sampled: now,
-                duration,
-                playing: media.playing,
-            }));
-        } else if self.retry.is_none_or(|t| now >= t) {
-            self.retry = Some(now + Duration::from_secs(15));
-            self.sheet = source.lyrics(self.selected.id);
-        }
+        source.publish(Some(Track {
+            title: self.title.clone(),
+            cover: self.selected.cover.clone(),
+            properties: media.properties,
+            sheet: self.sheet.clone(),
+            position,
+            sampled: now,
+            duration,
+            playing: media.playing,
+        }));
     }
 }
 
 pub(super) fn start(target: Target) {
-    let _ = thread::Builder::new()
-        .name("Grass-Lyrics".into())
-        .spawn(move || {
-            if unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.is_err() {
-                return;
-            }
-            let _ = (|| -> Result<()> {
-                let filter = HttpBaseProtocolFilter::new()?;
-                filter.SetAllowUI(false)?;
-                filter.SetCookieUsageBehavior(HttpCookieUsageBehavior::NoCookies)?;
-                let client = HttpClient::Create(&filter)?;
-                client.DefaultRequestHeaders()?.TryAppendWithoutValidation(
-                    &HSTRING::from("User-Agent"),
-                    &HSTRING::from("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"),
-                )?;
-                Source { client, target }.run();
-                Ok(())
-            })();
-            unsafe { RoUninitialize() }
-        });
+    media_thread("Grass-Lyrics", move || {
+        let _ = (|| -> Result<()> {
+            let filter = HttpBaseProtocolFilter::new()?;
+            filter.SetAllowUI(false)?;
+            filter.SetCookieUsageBehavior(HttpCookieUsageBehavior::NoCookies)?;
+            let client = HttpClient::Create(&filter)?;
+            client.DefaultRequestHeaders()?.TryAppendWithoutValidation(
+                &HSTRING::from("User-Agent"),
+                &HSTRING::from("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"),
+            )?;
+            Source { client, target }.run();
+            Ok(())
+        })();
+    });
 }

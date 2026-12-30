@@ -304,6 +304,12 @@ impl Ui {
         self.dirty = true;
     }
 
+    pub fn island(&self, d: &crate::utility::drawing_utility::Drawing, bounds: Rect) {
+        self.modules
+            .island
+            .draw(d, bounds, &self.modules.lyrics, ACCENTS[self.accent]);
+    }
+
     pub fn hud(&self, d: &crate::utility::drawing_utility::Drawing, width: f32, height: f32) {
         self.modules.draw(d, width, height, ACCENTS[self.accent]);
     }

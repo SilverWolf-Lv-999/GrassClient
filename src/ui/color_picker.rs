@@ -3,11 +3,7 @@ use crate::{
     common::value::ColorValue,
     utility::drawing_utility::{Drawing, ink},
 };
-use skia_safe::{
-    Color4f, HSV, PathBuilder, RRect, Rect, TileMode,
-    gradient::{Colors, Gradient, Interpolation, shaders},
-    paint,
-};
+use skia_safe::{Color4f, HSV, PathBuilder, RRect, Rect, paint};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ColorPart {
@@ -29,22 +25,6 @@ pub(super) fn draw(
     let argb = color.get();
     let rgb = argb & 0xffffff;
     let alpha = (argb >> 24) as f32 / 255.;
-    let gradient = |rect: Rect, radius: f32, vertical: bool, stops: &[Color4f]| {
-        let end = if vertical {
-            (rect.left, rect.bottom)
-        } else {
-            (rect.right, rect.top)
-        };
-        let shader = shaders::linear_gradient(
-            ((rect.left, rect.top), end),
-            &Gradient::new(
-                Colors::new_evenly_spaced(stops, TileMode::Clamp, None),
-                Interpolation::default(),
-            ),
-            None,
-        );
-        canvas.draw_round_rect(rect, radius, radius, ink(0xffffffff).set_shader(shader));
-    };
     let checker = |rect: Rect, radius: f32| {
         canvas.save();
         canvas.clip_rrect(RRect::new_rect_xy(rect, radius, radius), None, true);
@@ -87,8 +67,8 @@ pub(super) fn draw(
 
     let palette = Rect::from_xywh(312., mid - 53., 272., 106.);
     let hue = HSV::from((hsv.h, 1., 1.)).to_color(255);
-    gradient(palette, 10., false, &[0xffffffff.into(), hue.into()]);
-    gradient(palette, 10., true, &[0u32.into(), 0xff000000.into()]);
+    d.gradient(palette, 10., false, &[0xffffffff.into(), hue.into()]);
+    d.gradient(palette, 10., true, &[0u32.into(), 0xff000000.into()]);
     let hover = region(palette, Action::Picker(key, ColorPart::Palette));
     marker(
         palette.left + hsv.s * palette.width(),
@@ -117,9 +97,9 @@ pub(super) fn draw(
         d.text(&readout, bar.right, y - 26., 14., 0xffb9b9c0, 1.);
         if part == ColorPart::Alpha {
             checker(bar, 7.);
-            gradient(bar, 7., false, &[rgb.into(), (0xff000000 | rgb).into()]);
+            d.gradient(bar, 7., false, &[rgb.into(), (0xff000000 | rgb).into()]);
         } else {
-            gradient(
+            d.gradient(
                 bar,
                 7.,
                 false,

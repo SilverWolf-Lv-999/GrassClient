@@ -5,6 +5,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     ptr,
+    sync::Arc,
     time::SystemTime,
 };
 
@@ -14,6 +15,7 @@ pub(super) struct Song {
     pub artist: String,
     pub id: i64,
     pub duration: i64,
+    pub cover: Option<Arc<str>>,
 }
 
 impl Song {
@@ -37,6 +39,11 @@ impl Song {
             title: title.into(),
             artist,
             id,
+            cover: value["album"]["picUrl"]
+                .as_str()
+                .or_else(|| value["al"]["picUrl"].as_str())
+                .filter(|s| !s.is_empty())
+                .map(Arc::from),
             duration: number(&value["duration"])
                 .or_else(|| number(&value["dt"]))
                 .unwrap_or_default(),

@@ -4,6 +4,7 @@ use windows::{
     Media::Control::{
         GlobalSystemMediaTransportControlsSession as Session,
         GlobalSystemMediaTransportControlsSessionManager as Manager,
+        GlobalSystemMediaTransportControlsSessionMediaProperties as Properties,
         GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
     },
     Win32::{
@@ -27,6 +28,7 @@ pub(super) fn wall_time() -> i64 {
 
 pub(super) struct Playback {
     pub song: Song,
+    pub properties: Option<Properties>,
     pub position: Option<i64>,
     pub playing: bool,
 }
@@ -118,8 +120,9 @@ impl Player {
                 title,
                 artist,
                 duration,
-                id: 0,
+                ..Song::default()
             },
+            properties: Some(props),
             position,
             playing,
         })
@@ -134,6 +137,7 @@ impl Player {
         {
             return Some(Playback {
                 song,
+                properties: None,
                 position: None,
                 playing: true,
             });
@@ -156,6 +160,7 @@ impl Player {
         self.window = Some(hwnd);
         Some(Playback {
             song,
+            properties: None,
             position: None,
             playing: true,
         })

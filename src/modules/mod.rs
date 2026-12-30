@@ -42,10 +42,11 @@ pub enum Module {
     ClickGui,
     Notifcation,
     Lyrics,
+    DynamicIsLand,
 }
 
 impl Module {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Watermark,
         Self::ArrayList,
         Self::Crosshair,
@@ -55,6 +56,7 @@ impl Module {
         Self::ClickGui,
         Self::Notifcation,
         Self::Lyrics,
+        Self::DynamicIsLand,
     ];
 }
 

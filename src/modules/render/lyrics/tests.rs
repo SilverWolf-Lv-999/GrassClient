@@ -60,7 +60,7 @@ fn choose_by_artist_and_duration() {
         title: "Test".into(),
         artist: "A & B".into(),
         duration: 120000,
-        id: 0,
+        ..Song::default()
     };
     let items = json!([
         {"name":"Test","id":"1","ar":[{"name":"A"}],"dt":120000},
@@ -89,6 +89,7 @@ fn clock_follows_seek_pause_and_history() {
     let mut clock = Clock::default();
     let mut media = Playback {
         song: Song::default(),
+        properties: None,
         position: None,
         playing: true,
     };
@@ -116,17 +117,20 @@ fn clock_follows_seek_pause_and_history() {
 }
 
 impl Lyrics {
-    pub(crate) fn sample_text(&mut self) {
+    pub(crate) fn sample_text(&mut self, playing: bool) {
         let sheet = Sheet::from_json(&json!({
             "yrc":{"lyric":"[1000,3000](1000,620,0)Grass (1620,580,0)Client (2200,1800,0)Lyrics"},
             "tlyric":{"lyric":"[00:01.00]同步歌词测试"}
         }));
         *self.shared.as_ref().unwrap().lock().unwrap() = Some(Track {
+            title: Arc::from("Grass Client"),
+            cover: None,
+            properties: None,
             sheet: Arc::new(sheet),
             position: 2600,
             sampled: Instant::now(),
             duration: 5000,
-            playing: false,
+            playing,
         });
     }
 }
@@ -135,17 +139,46 @@ impl Lyrics {
 fn pause_and_disable_stop_redraw_and_discard_old_track() {
     let mut lyrics = Lyrics::new(&mut Settings::default());
     lyrics.set_enabled(true);
-    lyrics.sample_text();
+    lyrics.sample_text(false);
     let mut dirty = false;
-    assert_eq!(lyrics.tick(&mut dirty), 100);
+    assert_eq!(lyrics.tick(&mut dirty, false), 100);
     assert!(dirty);
     dirty = false;
-    lyrics.tick(&mut dirty);
+    lyrics.tick(&mut dirty, false);
     assert!(!dirty);
     let track = lyrics.track.as_ref().unwrap();
     assert_eq!(track.time(track.sampled + Duration::from_secs(2)), 2600);
     let old = Arc::downgrade(lyrics.shared.as_ref().unwrap());
     lyrics.set_enabled(false);
     assert!(old.upgrade().is_none() && lyrics.track.is_none());
-    assert_eq!(lyrics.tick(&mut dirty), u32::MAX);
+    assert_eq!(lyrics.tick(&mut dirty, false), u32::MAX);
+}
+
+#[test]
+fn island_keeps_the_title_during_gaps_and_uses_the_shared_offset() {
+    let mut lyrics = Lyrics::new(&mut Settings::default());
+    lyrics.set_enabled(true);
+    lyrics.sample_text(true);
+    let mut dirty = false;
+    lyrics.tick(&mut dirty, true);
+    assert_eq!(
+        lyrics.current_line().unwrap().line.text,
+        "Grass Client Lyrics"
+    );
+    lyrics.offset.set(-5000.);
+    assert!(lyrics.current_line().is_none());
+    assert_eq!(lyrics.playing().unwrap().title.as_ref(), "Grass Client");
+    lyrics
+        .shared
+        .as_ref()
+        .unwrap()
+        .lock()
+        .unwrap()
+        .as_mut()
+        .unwrap()
+        .sheet = Arc::default();
+    assert_eq!(lyrics.tick(&mut dirty, true), 16);
+    assert!(lyrics.playing().is_some());
+    assert_eq!(lyrics.tick(&mut dirty, false), 100);
+    assert!(lyrics.playing().is_none());
 }

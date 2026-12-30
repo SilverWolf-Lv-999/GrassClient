@@ -3,7 +3,7 @@ use super::{
     app::{ArrayList, Watermark},
     misc::ClickGui,
     other::Clock,
-    render::{Crosshair, InputStyle, Keystrokes, Lyrics, Mouse, Notifcation},
+    render::{Crosshair, DynamicIsLand, InputStyle, Keystrokes, Lyrics, Mouse, Notifcation},
 };
 use crate::common::value::{BindValue, Settings};
 use crate::utility::drawing_utility::Drawing;
@@ -21,6 +21,7 @@ pub struct ModulesManager {
     keystrokes: Keystrokes,
     mouse: Mouse,
     pub lyrics: Lyrics,
+    pub island: DynamicIsLand,
     pub notifcation: Notifcation,
     pub pendingSound: Option<bool>,
 }
@@ -38,6 +39,7 @@ impl Default for ModulesManager {
                 Module::ClickGui => (Category::Misc, "ClickGui", false),
                 Module::Lyrics => (Category::Render, "Lyrics", false),
                 Module::Notifcation => (Category::Render, "Notifcation", true),
+                Module::DynamicIsLand => (Category::Render, "DynamicIsLand", false),
             };
             let mut settings = Settings::default();
             ModuleInfo {
@@ -61,6 +63,7 @@ impl Default for ModulesManager {
             crosshair: Crosshair::new(&mut entries[Module::Crosshair as usize].settings),
             clock: Clock::new(&mut entries[Module::Clock as usize].settings),
             lyrics: Lyrics::new(&mut entries[Module::Lyrics as usize].settings),
+            island: DynamicIsLand::default(),
             input,
             entries,
             bound: vec![Module::ClickGui],
@@ -101,8 +104,13 @@ impl ModulesManager {
         let enabled = entry.enabled;
         let event = match id {
             Module::ClickGui => ClickGui::on_enable(&mut entry.enabled),
-            Module::Lyrics => {
-                self.lyrics.set_enabled(enabled);
+            Module::Lyrics | Module::DynamicIsLand => {
+                self.lyrics.set_enabled(
+                    self[Module::Lyrics].enabled || self[Module::DynamicIsLand].enabled,
+                );
+                if !self[Module::DynamicIsLand].enabled {
+                    self.island = DynamicIsLand::default();
+                }
                 ModuleEvent::RedrawHud
             }
             _ => ModuleEvent::RedrawHud,
@@ -133,8 +141,18 @@ impl ModulesManager {
             *redraw |= self.mouse.tick();
             wait = wait.min(16);
         }
-        if self[Module::Lyrics].enabled {
-            wait = wait.min(self.lyrics.tick(redraw));
+        let island = self[Module::DynamicIsLand].enabled;
+        let lyrics = self[Module::Lyrics].enabled;
+        if lyrics || island {
+            let mut changed = false;
+            wait = wait.min(self.lyrics.tick(&mut changed, island));
+            *redraw |= lyrics && changed;
+            if island {
+                if self.island.tick(&self.lyrics, std::time::Instant::now()) {
+                    wait = wait.min(8);
+                }
+                self.island.dirty |= changed;
+            }
         }
         wait.min(self.notifcation.tick(std::time::Instant::now(), redraw))
     }

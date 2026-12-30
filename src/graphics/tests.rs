@@ -36,14 +36,32 @@ fn gpu_layers_and_input() -> Result<()> {
         };
         if ui.visible {
             ui.gui(&draw);
+        } else if ui.modules[Module::DynamicIsLand].enabled {
+            let (face, transform) = ui.modules.island.frame(920.);
+            canvas.concat(&transform);
+            ui.island(&draw, face);
         } else {
             ui.hud(&draw, 920., 604.);
         }
         canvas.restore();
         assert!(surface.read_pixels(&info, &mut pixels, info.min_row_bytes(), (0, 0)));
         assert_eq!(pixels[3], 0);
+        let alpha = |x: usize, y: usize| pixels[4 * (y * 1380 + x) + 3];
+        if !ui.visible
+            && ui.modules[Module::DynamicIsLand].enabled
+            && ui.modules.island.frame(920.).1.is_identity()
+        {
+            assert_eq!(alpha(690, 72), 255);
+            if alpha(490, 80) == 255 {
+                let bright = |x: usize, y: usize| pixels[4 * (y * 1380 + x)] > 150;
+                assert!((440..470).any(|x| (60..100).any(|y| bright(x, y))));
+                assert!((540..840).any(|x| (64..96).any(|y| bright(x, y))));
+                assert!((895..945).any(|x| bright(x, 79)));
+            } else {
+                assert!(alpha(564, 46) < 100 && alpha(816, 46) < 100);
+            }
+        }
         if ui.visible && ui.detail.is_none() && ui.query.is_empty() && ui.pointer.x < 0. {
-            let alpha = |x: usize, y: usize| pixels[4 * (y * 1380 + x) + 3];
             assert_eq!(alpha(760, 767), alpha(760, 200));
         }
         if !ui.visible
@@ -93,6 +111,10 @@ fn gpu_layers_and_input() -> Result<()> {
     assert_eq!(
         hit(&mut ui, 760., 439.),
         Some(Action::Options(Module::Lyrics))
+    );
+    assert_eq!(
+        hit(&mut ui, 835., 513.),
+        Some(Action::Toggle(Module::DynamicIsLand))
     );
     ui.activate(Action::Options(Module::Lyrics));
     ui.pointer = Point::new(-1., -1.);
@@ -210,8 +232,43 @@ fn gpu_layers_and_input() -> Result<()> {
         }
     }
     assert!(render(&mut ui).2);
+    ui.activate(Action::Toggle(Module::DynamicIsLand));
+    let idle = render(&mut ui).3;
+    assert!(idle > 0);
+    ui.redrawHud = false;
+    ui.modules.lyrics.sample_text(true);
+    ui.modules.tick(&mut ui.redrawHud);
+    assert!(ui.modules.island.dirty && !ui.redrawHud);
+    assert_eq!(render(&mut ui).3, idle);
+    ui.modules.island.tick(
+        &ui.modules.lyrics,
+        std::time::Instant::now() + std::time::Duration::from_millis(500),
+    );
+    let playing = render(&mut ui).3;
+    assert!(playing > idle * 2);
     ui.activate(Action::Toggle(Module::Lyrics));
-    ui.modules.lyrics.sample_text();
+    ui.activate(Action::Toggle(Module::Lyrics));
+    ui.modules.tick(&mut ui.redrawHud);
+    assert_eq!(render(&mut ui).3, playing);
+    ui.modules.lyrics.sample_text(false);
+    assert!(ui.modules.tick(&mut ui.redrawHud) <= 16);
+    assert_eq!(render(&mut ui).3, playing);
+    let now = std::time::Instant::now();
+    ui.modules.island.tick(
+        &ui.modules.lyrics,
+        now + std::time::Duration::from_millis(150),
+    );
+    let turning = render(&mut ui).3;
+    assert!(turning > 0 && turning < playing);
+    ui.modules.island.tick(
+        &ui.modules.lyrics,
+        now + std::time::Duration::from_millis(500),
+    );
+    assert_eq!(render(&mut ui).3, idle);
+    ui.activate(Action::Toggle(Module::DynamicIsLand));
+    assert!(render(&mut ui).2);
+    ui.activate(Action::Toggle(Module::Lyrics));
+    ui.modules.lyrics.sample_text(false);
     ui.modules.tick(&mut ui.redrawHud);
     ui.modules.lyrics.translation.set(true);
     let normal = render(&mut ui).3;

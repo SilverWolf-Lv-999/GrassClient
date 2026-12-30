@@ -1,7 +1,9 @@
 use anyhow::{Context, Result};
 use skia_safe::{
-    BlurStyle, Canvas, Color, Font, FontMgr, FontStyle, MaskFilter, Paint, Path, Rect, Typeface,
-    font_style, paint,
+    BlurStyle, Canvas, Color, Color4f, Font, FontMgr, FontStyle, MaskFilter, Paint, Path, Rect,
+    TileMode, Typeface, font_style,
+    gradient::{Colors, Gradient, Interpolation, shaders},
+    paint,
 };
 
 pub fn load_icon(data: &str) -> Path {
@@ -108,6 +110,24 @@ impl Drawing<'_> {
     pub fn round(&self, rect: Rect, radius: f32, color: u32) {
         self.canvas
             .draw_round_rect(rect, radius, radius, &ink(color));
+    }
+
+    pub fn gradient(&self, rect: Rect, radius: f32, vertical: bool, stops: &[Color4f]) {
+        let end = if vertical {
+            (rect.left, rect.bottom)
+        } else {
+            (rect.right, rect.top)
+        };
+        let shader = shaders::linear_gradient(
+            ((rect.left, rect.top), end),
+            &Gradient::new(
+                Colors::new_evenly_spaced(stops, TileMode::Clamp, None),
+                Interpolation::default(),
+            ),
+            None,
+        );
+        self.canvas
+            .draw_round_rect(rect, radius, radius, ink(0xffffffff).set_shader(shader));
     }
 
     pub fn line(&self, from: (f32, f32), to: (f32, f32), width: f32, color: u32) {

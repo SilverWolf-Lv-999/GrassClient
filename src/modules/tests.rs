@@ -9,7 +9,9 @@ fn registration_and_global_search() {
     }
     assert_eq!(
         Module::ALL.map(|id| modules[id].enabled),
-        [true, true, true, false, false, true, false, true, false]
+        [
+            true, true, true, false, false, true, false, true, false, false
+        ]
     );
     for (category, expected) in [
         (Category::App, &[Module::Watermark, Module::ArrayList][..]),
@@ -22,6 +24,7 @@ fn registration_and_global_search() {
                 Module::Mouse,
                 Module::Notifcation,
                 Module::Lyrics,
+                Module::DynamicIsLand,
             ],
         ),
         (Category::Other, &[Module::Clock]),

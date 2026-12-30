@@ -34,6 +34,14 @@ struct Layout {
     translation: Option<(TextBlob, f32)>,
 }
 
+pub(super) struct CurrentLine<'a> {
+    index: usize,
+    sheet: &'a lines::Sheet,
+    pub line: &'a lines::Line,
+    pub time: i64,
+    pub end: i64,
+}
+
 impl Lyrics {
     pub fn new(settings: &mut Settings) -> Self {
         Self {
@@ -61,6 +69,9 @@ impl Lyrics {
     }
 
     pub fn set_enabled(&mut self, enabled: bool) {
+        if enabled == self.shared.is_some() {
+            return;
+        }
         self.track = None;
         self.layout.take();
         self.shared = enabled.then(|| {
@@ -72,11 +83,13 @@ impl Lyrics {
         });
     }
 
-    pub fn tick(&mut self, redraw: &mut bool) -> u32 {
+    pub fn tick(&mut self, redraw: &mut bool, island: bool) -> u32 {
         let Some(shared) = &self.shared else {
             return u32::MAX;
         };
-        let next = shared.lock().unwrap().clone();
+        let next = shared.lock().unwrap().clone().filter(|track| {
+            island || !track.sheet.timed.is_empty() || !track.sheet.original.is_empty()
+        });
         let playing = next.as_ref().is_some_and(|track| track.playing);
         match (&self.track, &next) {
             (Some(old), Some(new)) if Arc::ptr_eq(&old.sheet, &new.sheet) => {
@@ -95,23 +108,20 @@ impl Lyrics {
         if playing { 16 } else { 100 }
     }
 
-    pub fn draw(&self, d: &Drawing, width: f32, height: f32) {
-        let color = self.color.get();
-        let opacity = (color >> 24) as f32 / 255.;
-        if opacity == 0. {
-            return;
-        }
-        let Some(track) = &self.track else { return };
+    pub(super) fn playing(&self) -> Option<&Track> {
+        self.track.as_ref().filter(|track| track.playing)
+    }
+
+    pub(super) fn current_line(&self) -> Option<CurrentLine<'_>> {
+        let track = self.track.as_ref()?;
         let time = track.time(Instant::now()) + self.offset.get() as i64;
         if time < 0 || (track.duration > 0 && time >= track.duration) {
-            return;
+            return None;
         }
         let sheet = &track.sheet;
         let timed = !sheet.timed.is_empty();
         let lines = if timed { &sheet.timed } else { &sheet.original };
-        let Some(index) = lines::current(lines, time) else {
-            return;
-        };
+        let index = lines::current(lines, time)?;
         let line = &lines[index];
         let mut end = line.end + if timed { 350 } else { 0 };
         if let Some(next) = lines.get(index + 1) {
@@ -120,9 +130,32 @@ impl Lyrics {
         if track.duration > 0 {
             end = end.min(track.duration)
         }
-        if time >= end || line.words.is_empty() {
+        (time < end && !line.words.is_empty()).then_some(CurrentLine {
+            index,
+            sheet,
+            line,
+            time,
+            end,
+        })
+    }
+
+    pub fn draw(&self, d: &Drawing, width: f32, height: f32) {
+        let color = self.color.get();
+        let opacity = (color >> 24) as f32 / 255.;
+        if opacity == 0. {
             return;
         }
+        let Some(CurrentLine {
+            index,
+            sheet,
+            line,
+            time,
+            end,
+        }) = self.current_line()
+        else {
+            return;
+        };
+        let timed = !sheet.timed.is_empty();
 
         let mut cache = self.layout.borrow_mut();
         if cache.as_ref().is_none_or(|layout| layout.index != index) {

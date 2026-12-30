@@ -1,3 +1,4 @@
+mod island;
 mod tray;
 
 use crate::{
@@ -8,6 +9,7 @@ use crate::{
     utility::drawing_utility::{Drawing, Fonts},
 };
 use anyhow::{Context, Result, ensure};
+use island::IslandWindow;
 use skia_safe::Point;
 use std::path::PathBuf;
 use tray::{TASKBAR_CREATED, TRAY_ACTION, TRAY_EVENT, Tray};
@@ -20,6 +22,8 @@ use windows::{
     },
     core::{PCWSTR, w},
 };
+
+const WM_MOUSELEAVE: u32 = 0x02a3;
 
 unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
@@ -89,6 +93,7 @@ pub fn run() -> Result<()> {
             None,
         )?;
         SetLayeredWindowAttributes(hud, COLORREF(0), 255, LWA_ALPHA)?;
+        let mut island = IslandWindow::new(class, instance)?;
         let gui = CreateWindowExW(
             style | WS_EX_TOOLWINDOW,
             class,
@@ -104,7 +109,7 @@ pub fn run() -> Result<()> {
             None,
         )?;
         let disabled = 1i32;
-        for window in [hud, gui] {
+        for window in [hud, island.hwnd, gui] {
             let _ = DwmSetWindowAttribute(
                 window,
                 DWMWA_TRANSITIONS_FORCEDISABLED,
@@ -153,6 +158,7 @@ pub fn run() -> Result<()> {
                 SWP_NOACTIVATE,
             )?;
             let mut overlay = graphics.layer(hud, w, h)?;
+            island.hide();
             let mut menu = graphics.layer(gui, gw, gh)?;
             ui.redrawHud = true;
             ui.dirty = true;
@@ -163,13 +169,18 @@ pub fn run() -> Result<()> {
                     let lp = message.lParam.0;
                     match message.message {
                         WM_QUIT => break 'display,
+                        WM_APP if message.hwnd == island.hwnd && wp == WM_CLOSE as usize => {
+                            if ui.modules[Module::DynamicIsLand].enabled {
+                                ui.activate(Action::Toggle(Module::DynamicIsLand));
+                            }
+                        }
                         WM_APP if wp == WM_CLOSE as usize => ui.activate(Action::Close),
-                        WM_APP if wp == WM_KILLFOCUS as usize => {
+                        WM_APP if message.hwnd == gui && wp == WM_KILLFOCUS as usize => {
                             ui.binding = false;
                             ui.searching = false;
                             ui.dirty = true;
                         }
-                        WM_APP if wp == WM_CAPTURECHANGED as usize => {
+                        WM_APP if message.hwnd == gui && wp == WM_CAPTURECHANGED as usize => {
                             if GetCapture() != gui {
                                 ui.held = None;
                                 ui.dirty = true;
@@ -233,6 +244,12 @@ pub fn run() -> Result<()> {
                                 ui.activate(Action::Input(c));
                             }
                         }
+                        WM_MOUSEMOVE | WM_MOUSELEAVE | WM_LBUTTONDOWN | WM_LBUTTONUP
+                        | WM_RBUTTONDOWN | WM_RBUTTONUP
+                            if message.hwnd == island.hwnd =>
+                        {
+                            island.mouse(&mut ui, message.message);
+                        }
                         WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_RBUTTONDOWN if message.hwnd == gui => {
                             ui.pointer = Point::new(
                                 (lp as i16) as f32 / scale,
@@ -284,12 +301,12 @@ pub fn run() -> Result<()> {
                                 ui.searching = false;
                             }
                         }
-                        WM_LBUTTONUP if ui.held.is_some() => {
+                        WM_LBUTTONUP if message.hwnd == gui && ui.held.is_some() => {
                             ui.held = None;
                             let _ = ReleaseCapture();
                             ui.dirty = true;
                         }
-                        0x02a3 => {
+                        WM_MOUSELEAVE if message.hwnd == gui => {
                             ui.pointer = Point::new(-1., -1.);
                             ui.dirty = true;
                         }
@@ -332,11 +349,13 @@ pub fn run() -> Result<()> {
                     }
                 }
                 let mut wait = ui.modules.tick(&mut ui.redrawHud);
+                island.update(&mut ui, &mut graphics, &fonts, w, scale)?;
                 if ui.binding || ui.modules.has_binds() {
                     wait = wait.min(16);
                 }
                 if ui.redrawHud {
                     graphics.draw(&mut overlay, scale, |canvas| {
+                        island.shadow(canvas);
                         ui.hud(
                             &Drawing {
                                 canvas,
@@ -381,6 +400,8 @@ pub fn run() -> Result<()> {
         }
         drop(tray);
         let _ = DestroyWindow(gui);
+        island.hide();
+        let _ = DestroyWindow(island.hwnd);
         let _ = DestroyWindow(hud);
         Ok(())
     }
