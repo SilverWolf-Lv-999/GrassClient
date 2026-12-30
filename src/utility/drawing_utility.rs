@@ -11,12 +11,48 @@ pub fn load_icon(data: &str) -> Path {
 }
 
 pub struct Fonts {
+    manager: FontMgr,
     latin: Typeface,
     strong: Typeface,
     symbols: Typeface,
 }
 
 impl Fonts {
+    pub fn text_blob(&self, text: &str, size: f32) -> Option<(skia_safe::TextBlob, f32)> {
+        let mut builder = skia_safe::TextBlobBuilder::new();
+        let mut width = 0.;
+        let mut rest = text;
+        while let Some(first) = rest.chars().next() {
+            let missing = |c: char| self.latin.unichar_to_glyph(c as i32) == 0;
+            let fallback = missing(first)
+                .then(|| {
+                    self.manager.match_family_style_character(
+                        "Segoe UI",
+                        FontStyle::normal(),
+                        &["zh-CN"],
+                        first as i32,
+                    )
+                })
+                .flatten();
+            let face = fallback.as_ref().unwrap_or(&self.latin);
+            let mut font = Font::from_typeface(face, size);
+            font.set_subpixel(true).set_linear_metrics(true);
+            let end = rest
+                .char_indices()
+                .skip(1)
+                .find(|&(_, c)| {
+                    face.unichar_to_glyph(c as i32) == 0 || (fallback.is_some() && !missing(c))
+                })
+                .map_or(rest.len(), |(i, _)| i);
+            let (run, tail) = rest.split_at(end);
+            let glyphs = builder.alloc_run(&font, run.chars().count(), (width, 0.), None);
+            font.text_to_glyphs(run, glyphs);
+            width += font.measure_str(run, None).0;
+            rest = tail;
+        }
+        Some((builder.make()?, width))
+    }
+
     pub fn load() -> Result<Self> {
         let manager = FontMgr::new();
         let face = |name: &str| manager.match_family_style(name, FontStyle::normal());
@@ -35,6 +71,7 @@ impl Fonts {
             symbols: face("Segoe Fluent Icons")
                 .or_else(|| face("Segoe MDL2 Assets"))
                 .context("Segoe icons missing")?,
+            manager,
         })
     }
 }

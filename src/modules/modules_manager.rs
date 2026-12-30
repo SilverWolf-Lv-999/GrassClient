@@ -3,8 +3,9 @@ use super::{
     app::{ArrayList, Watermark},
     misc::ClickGui,
     other::Clock,
-    render::{Crosshair, InputStyle, Keystrokes, Mouse, Notifcation},
+    render::{Crosshair, InputStyle, Keystrokes, Lyrics, Mouse, Notifcation},
 };
+use crate::common::value::{BindValue, Settings};
 use crate::utility::drawing_utility::Drawing;
 use std::ops::Index;
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_INSERT;
@@ -19,13 +20,14 @@ pub struct ModulesManager {
     pub input: InputStyle,
     keystrokes: Keystrokes,
     mouse: Mouse,
+    pub lyrics: Lyrics,
     pub notifcation: Notifcation,
     pub pendingSound: Option<bool>,
 }
 
 impl Default for ModulesManager {
     fn default() -> Self {
-        let entries = Module::ALL.map(|id| {
+        let mut entries = Module::ALL.map(|id| {
             let (category, name, enabled) = match id {
                 Module::Watermark => (Category::App, "Watermark", true),
                 Module::ArrayList => (Category::App, "ArrayList", true),
@@ -34,23 +36,35 @@ impl Default for ModulesManager {
                 Module::Mouse => (Category::Render, "Mouse", false),
                 Module::Clock => (Category::Other, "Clock", true),
                 Module::ClickGui => (Category::Misc, "ClickGui", false),
+                Module::Lyrics => (Category::Render, "Lyrics", false),
                 Module::Notifcation => (Category::Render, "Notifcation", true),
             };
+            let mut settings = Settings::default();
             ModuleInfo {
                 name,
                 category,
                 enabled,
-                bind: (id == Module::ClickGui).then_some(VK_INSERT.0),
+                bind: settings.register(
+                    name,
+                    "Bind",
+                    BindValue::new((id == Module::ClickGui).then_some(VK_INSERT.0)),
+                ),
+                settings,
                 down: false,
             }
         });
+        let input = InputStyle::new();
+        for id in [Module::Keystrokes, Module::Mouse] {
+            input.register(&mut entries[id as usize].settings)
+        }
         Self {
+            crosshair: Crosshair::new(&mut entries[Module::Crosshair as usize].settings),
+            clock: Clock::new(&mut entries[Module::Clock as usize].settings),
+            lyrics: Lyrics::new(&mut entries[Module::Lyrics as usize].settings),
+            input,
             entries,
             bound: vec![Module::ClickGui],
             arrayList: ArrayList::default(),
-            crosshair: Crosshair::default(),
-            clock: Clock::default(),
-            input: InputStyle::default(),
             keystrokes: Keystrokes::default(),
             mouse: Mouse::default(),
             notifcation: Notifcation::default(),
@@ -87,6 +101,10 @@ impl ModulesManager {
         let enabled = entry.enabled;
         let event = match id {
             Module::ClickGui => ClickGui::on_enable(&mut entry.enabled),
+            Module::Lyrics => {
+                self.lyrics.set_enabled(enabled);
+                ModuleEvent::RedrawHud
+            }
             _ => ModuleEvent::RedrawHud,
         };
         self.feedback(id, enabled);
@@ -115,6 +133,9 @@ impl ModulesManager {
             *redraw |= self.mouse.tick();
             wait = wait.min(16);
         }
+        if self[Module::Lyrics].enabled {
+            wait = wait.min(self.lyrics.tick(redraw));
+        }
         wait.min(self.notifcation.tick(std::time::Instant::now(), redraw))
     }
 
@@ -136,8 +157,8 @@ impl ModulesManager {
         let keyboard = self[Module::Keystrokes].enabled;
         let mouse = self[Module::Mouse].enabled;
         if keyboard || mouse {
-            let scale = self.input.scale / 100.;
-            let base = ((self.input.opacity * 2.55).round() as u32) << 24 | 0x0c0d10;
+            let scale = self.input.scale.get() / 100.;
+            let base = ((self.input.opacity.get() * 2.55).round() as u32) << 24 | 0x0c0d10;
             d.canvas.save();
             d.canvas.translate((18., height - 18.));
             d.canvas.scale((scale, scale));
@@ -148,6 +169,9 @@ impl ModulesManager {
                 self.mouse.draw(d, base, accent);
             }
             d.canvas.restore();
+        }
+        if self[Module::Lyrics].enabled {
+            self.lyrics.draw(d, width, height);
         }
         if self[Module::Notifcation].enabled {
             self.notifcation.draw(d, width, height);

@@ -108,7 +108,7 @@ pub fn run() -> Result<()> {
                 .join("binds.ini"),
         );
         let mut ui = Ui::default();
-        config.load(&mut ui.modules, &mut ui.keepBackground);
+        config.load(&mut ui.modules, &ui.preferences);
         ui.visible = true;
         let mut message = MSG::default();
         'display: loop {
@@ -250,7 +250,8 @@ pub fn run() -> Result<()> {
                                         );
                                     }
                                     action => {
-                                        if matches!(action, Action::Slider(_)) {
+                                        if matches!(action, Action::Slider(_) | Action::Channel(..))
+                                        {
                                             SetCapture(gui);
                                             ui.held = Some(region);
                                         }
@@ -276,9 +277,9 @@ pub fn run() -> Result<()> {
                         }
                     }
                 }
-                if ui.configChanged {
+                if ui.configChanged && (ui.held.is_none() || ui.exitRequested || !ui.visible) {
                     ui.configChanged = false;
-                    if config.save(&ui.modules, ui.keepBackground).is_err() {
+                    if config.save(&ui.modules, &ui.preferences).is_err() {
                         ui.bindError = Some("Could not save settings");
                         ui.dirty = true;
                     }

@@ -1,53 +1,54 @@
+use crate::common::value::{BooleanValue, Settings};
 use crate::utility::drawing_utility::Drawing;
 use skia_safe::Rect;
 use windows::Win32::System::SystemInformation::GetLocalTime;
 
 #[allow(non_snake_case)]
 pub struct Clock {
-    pub seconds: bool,
-    pub hour24: bool,
+    pub seconds: BooleanValue,
+    pub hour24: BooleanValue,
     text: String,
     lastDisplay: Option<(u16, u16, Option<u16>, bool)>,
 }
 
-impl Default for Clock {
-    fn default() -> Self {
+impl Clock {
+    pub fn new(settings: &mut Settings) -> Self {
         Self {
-            seconds: true,
-            hour24: true,
+            seconds: settings.register("ClockSeconds", "Show seconds", BooleanValue::new(true)),
+            hour24: settings.register("Clock24Hour", "24-hour clock", BooleanValue::new(true)),
             text: String::new(),
             lastDisplay: None,
         }
     }
-}
 
-impl Clock {
     pub fn tick(&mut self, redraw: &mut bool) -> u32 {
+        let seconds = self.seconds.get();
+        let hour24 = self.hour24.get();
         let now = unsafe { GetLocalTime() };
         let mut wait = 1000 - now.wMilliseconds as u32;
-        if !self.seconds {
+        if !seconds {
             wait += 1000 * 59_u32.saturating_sub(now.wSecond as u32);
         }
         let display = (
             now.wHour,
             now.wMinute,
-            self.seconds.then_some(now.wSecond),
-            self.hour24,
+            seconds.then_some(now.wSecond),
+            hour24,
         );
         if self.lastDisplay == Some(display) {
             return wait;
         }
         self.lastDisplay = Some(display);
-        let hour = if self.hour24 {
+        let hour = if hour24 {
             now.wHour
         } else {
             (now.wHour + 11) % 12 + 1
         };
         let mut text = format!("{hour:02}:{:02}", now.wMinute);
-        if self.seconds {
+        if seconds {
             text.push_str(&format!(":{:02}", now.wSecond));
         }
-        if !self.hour24 {
+        if !hour24 {
             text.push_str(if now.wHour < 12 { " AM" } else { " PM" });
         }
         if text != self.text {

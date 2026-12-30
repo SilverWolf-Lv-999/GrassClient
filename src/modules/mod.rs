@@ -1,3 +1,5 @@
+use crate::common::value::{BindValue, Settings};
+
 mod app;
 mod bind;
 mod misc;
@@ -39,10 +41,11 @@ pub enum Module {
     Clock,
     ClickGui,
     Notifcation,
+    Lyrics,
 }
 
 impl Module {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Watermark,
         Self::ArrayList,
         Self::Crosshair,
@@ -51,6 +54,7 @@ impl Module {
         Self::Clock,
         Self::ClickGui,
         Self::Notifcation,
+        Self::Lyrics,
     ];
 }
 
@@ -58,7 +62,8 @@ pub struct ModuleInfo {
     pub name: &'static str,
     pub category: Category,
     pub enabled: bool,
-    pub bind: Option<u16>,
+    pub settings: Settings,
+    pub bind: BindValue,
     down: bool,
 }
 

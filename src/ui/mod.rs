@@ -1,9 +1,14 @@
 mod gui;
 mod icons;
 
+use crate::common::{
+    config::Preferences,
+    value::{BooleanValue, Settings, Value},
+};
 use crate::modules::{Category, Module, ModuleEvent, ModulesManager};
 use icons::Icons;
 use skia_safe::{Contains, Matrix, Point, Rect};
+use std::collections::HashMap;
 use std::time::Instant;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,8 +47,10 @@ pub enum Action {
     Bind,
     ClearBind,
     Accent(usize),
-    Switch(usize),
-    Slider(usize),
+    Color(&'static str),
+    Channel(&'static str, usize),
+    Switch(&'static str),
+    Slider(&'static str),
     Search,
     Input(char),
     Clear,
@@ -64,7 +71,7 @@ pub struct Region {
 #[allow(non_snake_case)]
 pub struct Ui {
     pub visible: bool,
-    pub keepBackground: bool,
+    pub preferences: Preferences,
     pub exitRequested: bool,
     pub searching: bool,
     pub query: String,
@@ -83,40 +90,14 @@ pub struct Ui {
     icons: Icons,
     accent: usize,
     pub modules: ModulesManager,
-    tiltEnabled: bool,
-    glowEnabled: bool,
-    tiltStrength: f32,
-    glowStrength: f32,
-    opacity: f32,
     transitions: [f32; Module::ALL.len()],
-    switches: [f32; 7],
+    switches: HashMap<&'static str, (BooleanValue, f32)>,
     tilt: Point,
     lastFrame: Instant,
 }
 
-const LABELS: [&str; 7] = [
-    "Center dot",
-    "Outline",
-    "Show seconds",
-    "24-hour clock",
-    "Panel tilt",
-    "Edge glow",
-    "Keep Running in Background",
-];
-
 const ACCENTS: [u32; 6] = [
     0xfff5f5f8, 0xffa9edcc, 0xff91c9ff, 0xffc3acff, 0xffffabbe, 0xffffc689,
-];
-
-const LIMITS: [(f32, f32); 8] = [
-    (3., 25.),
-    (1., 12.),
-    (1., 6.),
-    (60., 150.),
-    (0., 100.),
-    (0., 150.),
-    (0., 100.),
-    (60., 100.),
 ];
 
 impl Default for Ui {
@@ -125,7 +106,7 @@ impl Default for Ui {
         let transitions = Module::ALL.map(|id| modules[id].enabled as u8 as f32);
         let mut ui = Self {
             visible: false,
-            keepBackground: true,
+            preferences: Preferences::default(),
             exitRequested: false,
             searching: false,
             query: String::new(),
@@ -144,46 +125,24 @@ impl Default for Ui {
             icons: Icons::default(),
             accent: 0,
             modules,
-            tiltEnabled: true,
-            glowEnabled: true,
-            tiltStrength: 85.,
-            glowStrength: 32.,
-            opacity: 91.,
             transitions,
-            switches: [0.; 7],
+            switches: HashMap::new(),
             tilt: Point::default(),
             lastFrame: Instant::now(),
         };
-        ui.switches = ui.options().map(|v| *v as u8 as f32);
         ui.activate(Action::Tab(ui.tab));
         ui
     }
 }
 
 impl Ui {
-    fn options(&mut self) -> [&mut bool; 7] {
-        [
-            &mut self.modules.crosshair.centerDot,
-            &mut self.modules.crosshair.outline,
-            &mut self.modules.clock.seconds,
-            &mut self.modules.clock.hour24,
-            &mut self.tiltEnabled,
-            &mut self.glowEnabled,
-            &mut self.keepBackground,
-        ]
-    }
-
-    fn levels(&mut self) -> [&mut f32; 8] {
-        [
-            &mut self.modules.crosshair.length,
-            &mut self.modules.crosshair.gap,
-            &mut self.modules.crosshair.stroke,
-            &mut self.modules.input.scale,
-            &mut self.modules.input.opacity,
-            &mut self.tiltStrength,
-            &mut self.glowStrength,
-            &mut self.opacity,
-        ]
+    fn settings(&self) -> Option<&Settings> {
+        match (self.detail, self.tab) {
+            (Some(module), _) => Some(&self.modules[module].settings),
+            (_, Page::Theme) => Some(&self.preferences.theme),
+            (_, Page::Profiles) => Some(&self.preferences.profiles),
+            _ => None,
+        }
     }
 
     pub fn hit(&self) -> Option<Region> {
@@ -196,21 +155,38 @@ impl Ui {
     }
 
     pub fn move_slider(&mut self) {
-        if let Some(Region {
-            bounds,
-            action: Action::Slider(i),
-        }) = self.held
-        {
-            let x = self.transform.invert().unwrap().map_point(self.pointer).x;
-            let (min, max) = LIMITS[i];
-            let value =
-                (min + ((x - bounds.left) / bounds.width()).clamp(0., 1.) * (max - min)).round();
-            let level = &mut *self.levels()[i];
-            if *level != value {
-                *level = value;
-                self.dirty = true;
-                self.redrawHud |= i < 5;
+        let Some(Region { bounds, action }) = self.held else {
+            return;
+        };
+        let Some(settings) = self.settings() else {
+            return;
+        };
+        let x = self.transform.invert().unwrap().map_point(self.pointer).x;
+        let ratio = ((x - bounds.left) / bounds.width()).clamp(0., 1.);
+        let changed = match action {
+            Action::Slider(key) => {
+                let Some(Value::Number(number)) = settings.get(key) else {
+                    return;
+                };
+                let old = number.get();
+                number.set(number.minimum + ratio * (number.maximum - number.minimum));
+                old != number.get()
             }
+            Action::Channel(key, channel) => {
+                let Some(Value::Color(color)) = settings.get(key) else {
+                    return;
+                };
+                let shift = 16 - 8 * channel;
+                let old = color.get();
+                color.set((old & !(255 << shift)) | (((ratio * 255.).round() as u32) << shift));
+                old != color.get()
+            }
+            _ => false,
+        };
+        if changed {
+            self.configChanged = true;
+            self.dirty = true;
+            self.redrawHud |= self.detail.is_some();
         }
     }
 
@@ -269,7 +245,7 @@ impl Ui {
                 self.bind_key(windows::Win32::UI::Input::KeyboardAndMouse::VK_DELETE.0)
             }
             Action::Back => self.detail = None,
-            Action::Close if !self.keepBackground => self.exitRequested = true,
+            Action::Close if !self.preferences.keepBackground.get() => self.exitRequested = true,
             Action::Close | Action::Hide => {
                 if self.visible {
                     self.modules.feedback(Module::ClickGui, false);
@@ -280,10 +256,17 @@ impl Ui {
                 self.accent = i;
                 self.redrawHud = true;
             }
-            Action::Switch(i) => {
-                *self.options()[i] ^= true;
-                self.redrawHud |= i < 4;
-                self.configChanged |= i == 6;
+            Action::Switch(key) => {
+                if let Some(Value::Boolean(value)) = self.settings().and_then(|s| s.get(key)) {
+                    let old = value.get();
+                    value.set(!old);
+                    let value = value.clone();
+                    self.switches
+                        .entry(key)
+                        .or_insert((value, old as u8 as f32));
+                    self.redrawHud |= self.detail.is_some();
+                    self.configChanged = true;
+                }
             }
             Action::Clear => self.query.clear(),
             Action::Input('\u{8}') => {
@@ -291,7 +274,7 @@ impl Ui {
             }
             Action::Input('\r') => self.searching = false,
             Action::Input(c) if !c.is_control() && self.query.len() < 90 => self.query.push(c),
-            Action::Slider(_) => self.move_slider(),
+            Action::Slider(_) | Action::Channel(..) => self.move_slider(),
             _ => {}
         }
         if matches!(action, Action::Tab(_) | Action::Clear | Action::Input(_)) {

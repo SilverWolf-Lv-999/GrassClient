@@ -10,18 +10,18 @@ impl ModulesManager {
             if self
                 .bound
                 .iter()
-                .any(|&other| other != id && self[other].bind == Some(key))
+                .any(|&other| other != id && self[other].bind.get() == Some(key))
             {
                 return Err("Key already in use");
             }
         }
         let info = &mut self.entries[id as usize];
-        if info.bind.is_none() && key.is_some() {
+        if info.bind.get().is_none() && key.is_some() {
             self.bound.push(id);
         } else if key.is_none() {
             self.bound.retain(|&other| other != id);
         }
-        info.bind = key;
+        info.bind.set(key);
         info.down = key.is_some();
         Ok(())
     }
@@ -30,7 +30,7 @@ impl ModulesManager {
         let mut pressed = Vec::new();
         for &id in &self.bound {
             let info = &mut self.entries[id as usize];
-            let down = info.bind.is_some_and(&is_down);
+            let down = info.bind.get().is_some_and(&is_down);
             if down && !info.down {
                 pressed.push(id);
             }

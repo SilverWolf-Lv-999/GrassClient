@@ -1,4 +1,5 @@
-use super::{ACCENTS, Action, LABELS, LIMITS, Page, Region, Ui};
+use super::{ACCENTS, Action, Page, Region, Ui};
+use crate::common::value::Value;
 use crate::modules::{Category, Module};
 use crate::utility::drawing_utility::{Drawing, ink};
 use crate::utility::input_utility::key_name;
@@ -9,7 +10,7 @@ const WHITE: u32 = 0xfff5f5f8;
 const MUTED: u32 = 0xffb9b9c0;
 
 impl Ui {
-    fn animate(&mut self, options: [bool; 7]) {
+    fn animate(&mut self) {
         let now = Instant::now();
         let step = 1. - (-18. * (now - self.lastFrame).as_secs_f32().min(0.03)).exp();
         self.lastFrame = now;
@@ -26,13 +27,17 @@ impl Ui {
             .transitions
             .iter_mut()
             .zip(Module::ALL.map(|id| self.modules[id].enabled))
-            .chain(self.switches.iter_mut().zip(options))
         {
             ease(value, on as u8 as f32);
         }
+        self.switches.retain(|_, (value, progress)| {
+            let target = value.get() as u8 as f32;
+            ease(progress, target);
+            *progress != target
+        });
         if self.held.is_none() {
-            let strength = if self.tiltEnabled && self.pointer.x >= 0. {
-                self.tiltStrength / 100.
+            let strength = if self.preferences.tiltEnabled.get() && self.pointer.x >= 0. {
+                self.preferences.tiltStrength.get() / 100.
             } else {
                 0.
             };
@@ -64,8 +69,7 @@ impl Ui {
     }
 
     pub fn gui(&mut self, d: &Drawing) {
-        let options = self.options().map(|v| *v);
-        self.animate(options);
+        self.animate();
         d.canvas.concat(&self.transform);
         let mouse = self.transform.invert().unwrap().map_point(self.pointer);
         let mut regions = std::mem::take(&mut self.regions);
@@ -74,8 +78,12 @@ impl Ui {
             regions.push(Region { bounds, action });
             bounds.contains(mouse)
         };
-        let bg = ((self.opacity * 2.55).round() as u32) << 24 | 0x0e0e11;
-        let glow = self.switches[5] * self.glowStrength;
+        let bg = ((self.preferences.opacity.get() * 2.55).round() as u32) << 24 | 0x0e0e11;
+        let glow = self
+            .switches
+            .get("EdgeGlow")
+            .map_or(self.preferences.glowEnabled.get() as u8 as f32, |(_, t)| *t)
+            * self.preferences.glowStrength.get();
         d.panel(Rect::from_xywh(24., 24., 96., 556.), 30., bg, glow);
         d.panel(Rect::from_xywh(134., 24., 762., 556.), 29., bg, glow);
         let accent = ACCENTS[self.accent];
@@ -178,51 +186,36 @@ impl Ui {
         }
         d.line((157., 100.), (873., 100.), 1., 0x13ffffff);
 
-        self.content(d, options, &mut region);
+        self.content(d, &mut region);
         self.regions = regions;
     }
 
-    fn content(
-        &mut self,
-        d: &Drawing,
-        options: [bool; 7],
-        region: &mut impl FnMut(Rect, Action) -> bool,
-    ) {
+    fn content(&mut self, d: &Drawing, region: &mut impl FnMut(Rect, Action) -> bool) {
         let accent = ACCENTS[self.accent];
         let tint = accent & 0x00ffffff;
         let mut rows = Vec::with_capacity(Module::ALL.len());
-        let switch = |i: usize| (LABELS[i], Action::Switch(i));
-        let slider = |name, i| (name, Action::Slider(i));
-        let levels = self.levels().map(|v| *v);
         let mut top = 106.;
         let mut height: f32 = 74.;
+        let settings = self.settings();
         if let Some(module) = self.detail {
-            let label = self.modules[module].name;
-            rows.push((label, Action::Toggle(module)));
-            rows.push(("Bind", Action::Bind));
-            match module {
-                Module::Crosshair => rows.extend([
-                    switch(0),
-                    switch(1),
-                    slider("Line length", 0),
-                    slider("Center gap", 1),
-                    slider("Line width", 2),
-                ]),
-                Module::Keystrokes | Module::Mouse => {
-                    rows.extend([
-                        slider("Keyboard and mouse scale", 3),
-                        slider("Background opacity", 4),
-                    ]);
-                }
-                Module::Clock => rows.extend([switch(2), switch(3)]),
-                _ => {}
+            rows.push((self.modules[module].name, Action::Toggle(module), None));
+        }
+        if let Some(settings) = settings {
+            for setting in settings.iter() {
+                let action = match &setting.value {
+                    Value::Bind(_) => Action::Bind,
+                    Value::Boolean(_) => Action::Switch(setting.key),
+                    Value::Number(_) => Action::Slider(setting.key),
+                    Value::Color(_) => Action::Color(setting.key),
+                };
+                rows.push((setting.name, action, Some(&setting.value)));
             }
-        } else if self.tab == Page::Profiles {
-            rows.push(switch(6));
+        }
+        if self.detail.is_none() && self.tab == Page::Profiles {
             if let Some(error) = self.bindError {
                 d.text(error, 166., 205., 14., 0xffffa9a9, 0.);
             }
-        } else if self.tab == Page::Theme {
+        } else if self.detail.is_none() && self.tab == Page::Theme {
             d.text("Accent color", 165., 131., 16., WHITE, 0.);
             for (i, color) in ACCENTS.into_iter().enumerate() {
                 let x = 632. + i as f32 * 43.;
@@ -233,20 +226,13 @@ impl Ui {
                     d.icon("\u{e73e}", x, 131., 13., 0xff121218);
                 }
             }
-            rows.extend([
-                switch(4),
-                slider("Tilt strength", 5),
-                switch(5),
-                slider("Glow strength", 6),
-                slider("Panel opacity", 7),
-            ]);
             d.line((157., 162.), (873., 162.), 1., 0x0dffffff);
             top = 163.;
             height = 79.;
-        } else {
+        } else if settings.is_none() {
             let query = self.query.trim();
             for &module in &self.filtered {
-                rows.push((self.modules[module].name, Action::Toggle(module)));
+                rows.push((self.modules[module].name, Action::Toggle(module), None));
             }
             if rows.is_empty() {
                 if query.is_empty() {
@@ -266,14 +252,14 @@ impl Ui {
             }
         }
         height = height.min(462. / rows.len() as f32);
-        for (index, (label, action)) in rows.iter().copied().enumerate() {
+        for (index, (label, action, setting)) in rows.iter().copied().enumerate() {
             let y = top + index as f32 * height;
             let mid = y + height * 0.5;
             let bounds = Rect::from_xywh(147., y + 3., 736., height - 6.);
             if index > 0 {
                 d.line((164., y), (866., y), 1., 0x0fffffff);
             }
-            if !matches!(action, Action::Slider(_)) && region(bounds, action) {
+            if !matches!(action, Action::Slider(_) | Action::Color(_)) && region(bounds, action) {
                 d.round(bounds, 14., 0x0fffffff);
             }
             match action {
@@ -285,7 +271,7 @@ impl Ui {
                             if self.detail.is_none() {
                                 d.text(label, 166., mid, 17., WHITE, 0.);
                                 let mut right = 717.;
-                                if let Some(key) = info.bind {
+                                if let Some(key) = info.bind.get() {
                                     let name = key_name(key);
                                     let w = (d.text(&name, 0., 0., 14., 0, 0.) + 26.).max(58.);
                                     d.round(
@@ -309,9 +295,16 @@ impl Ui {
                             }
                             (self.transitions[i], info.enabled)
                         }
-                        Action::Switch(i) => {
+                        Action::Switch(key) => {
+                            let Some(Value::Boolean(value)) = setting else {
+                                continue;
+                            };
+                            let on = value.get();
                             d.text(label, 166., mid, 16., WHITE, 0.);
-                            (self.switches[i], options[i])
+                            (
+                                self.switches.get(key).map_or(on as u8 as f32, |(_, t)| *t),
+                                on,
+                            )
                         }
                         _ => unreachable!(),
                     };
@@ -328,7 +321,10 @@ impl Ui {
                     );
                 }
                 Action::Bind => {
-                    let bind = self.modules[self.detail.unwrap()].bind;
+                    let Some(Value::Bind(bind)) = setting else {
+                        continue;
+                    };
+                    let bind = bind.get();
                     d.text(label, 166., mid, 16., WHITE, 0.);
                     if let Some(error) = self.bindError {
                         d.text(error, 236., mid, 14., 0xffffa9a9, 0.);
@@ -374,19 +370,51 @@ impl Ui {
                         d.icon("\u{e711}", 848., mid, 13., MUTED);
                     }
                 }
-                Action::Slider(i) => {
-                    let value = levels[i];
-                    let (min, max) = LIMITS[i];
-                    let x = 172. + 686. * (value - min) / (max - min);
-                    d.text(label, 166., mid - 12., 15., WHITE, 0.);
-                    d.text(
-                        &format!("{value:.0}{}", if i < 3 { " px" } else { "%" }),
-                        866.,
-                        mid - 12.,
-                        14.,
-                        MUTED,
-                        1.,
+                Action::Color(key) => {
+                    let Some(Value::Color(value)) = setting else {
+                        continue;
+                    };
+                    let rgb = value.get();
+                    d.text(label, 166., mid, 16., WHITE, 0.);
+                    d.round(
+                        Rect::from_xywh(230., mid - 10., 20., 20.),
+                        6.,
+                        0xff000000 | rgb,
                     );
+                    d.text(&format!("#{rgb:06X}"), 260., mid, 14., MUTED, 0.);
+                    for (channel, (name, color)) in
+                        [("R", 0xffff9198), ("G", 0xff92e5b4), ("B", 0xff90bcff)]
+                            .into_iter()
+                            .enumerate()
+                    {
+                        let left = 372. + channel as f32 * 172.;
+                        let right = left + 142.;
+                        let value = ((rgb >> (16 - channel * 8)) & 255) as f32;
+                        d.text(name, left, mid - 12., 14., color, 0.);
+                        d.text(&format!("{value:.0}"), right, mid - 12., 14., MUTED, 1.);
+                        let x = left + (right - left) * value / 255.;
+                        let hover = region(
+                            Rect::from_xywh(left, mid - 1., right - left, 30.),
+                            Action::Channel(key, channel),
+                        );
+                        d.line((left, mid + 14.), (right, mid + 14.), 5., 0x30ffffff);
+                        d.line((left, mid + 14.), (x, mid + 14.), 5., color);
+                        d.canvas.draw_circle(
+                            (x, mid + 14.),
+                            if hover { 9. } else { 7. },
+                            &ink(color),
+                        );
+                    }
+                }
+                Action::Slider(_) => {
+                    let Some(Value::Number(number)) = setting else {
+                        continue;
+                    };
+                    let value = number.get();
+                    let x =
+                        172. + 686. * (value - number.minimum) / (number.maximum - number.minimum);
+                    d.text(label, 166., mid - 12., 15., WHITE, 0.);
+                    d.text(&number.to_string(), 866., mid - 12., 14., MUTED, 1.);
                     let hover = region(Rect::from_xywh(172., mid - 1., 686., 30.), action);
                     d.line((172., mid + 14.), (858., mid + 14.), 5., 0x30ffffff);
                     d.line((172., mid + 14.), (x, mid + 14.), 5., 0x5f000000 | tint);

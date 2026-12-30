@@ -86,10 +86,33 @@ fn gpu_layers_and_input() -> Result<()> {
         hit(&mut ui, 760., 147.),
         Some(Action::Options(Module::Crosshair))
     );
+    assert_eq!(
+        hit(&mut ui, 760., 439.),
+        Some(Action::Options(Module::Lyrics))
+    );
+    ui.activate(Action::Options(Module::Lyrics));
+    ui.pointer = Point::new(-1., -1.);
+    render(&mut ui);
+    assert_eq!(
+        hit(&mut ui, 430., 305.),
+        Some(Action::Channel("LyricsColor", 0))
+    );
+    assert_eq!(hit(&mut ui, 517., 379.), Some(Action::Slider("LyricsSize")));
+    assert_eq!(
+        hit(&mut ui, 517., 453.),
+        Some(Action::Slider("LyricsOffset"))
+    );
+    assert_eq!(
+        hit(&mut ui, 838., 513.),
+        Some(Action::Switch("LyricsTranslation"))
+    );
     ui.activate(Action::Options(Module::Crosshair));
     render(&mut ui);
     assert_eq!(hit(&mut ui, 813., 205.), Some(Action::Bind));
-    assert_eq!(hit(&mut ui, 517., 417.), Some(Action::Slider(0)));
+    assert_eq!(
+        hit(&mut ui, 517., 417.),
+        Some(Action::Slider("CrosshairLength"))
+    );
     ui.activate(Action::Back);
     for (page, module) in [
         (Page::Category(Category::App), Some(Module::Watermark)),
@@ -116,11 +139,17 @@ fn gpu_layers_and_input() -> Result<()> {
     ui.pointer = Point::new(-1., -1.);
     render(&mut ui);
     assert_eq!(hit(&mut ui, 675., 131.), Some(Action::Accent(1)));
-    assert_eq!(hit(&mut ui, 517., 296.), Some(Action::Slider(5)));
+    assert_eq!(
+        hit(&mut ui, 517., 296.),
+        Some(Action::Slider("TiltStrength"))
+    );
     ui.activate(Action::Tab(Page::Profiles));
     ui.pointer = Point::new(-1., -1.);
     render(&mut ui);
-    assert_eq!(hit(&mut ui, 838., 143.), Some(Action::Switch(6)));
+    assert_eq!(
+        hit(&mut ui, 838., 143.),
+        Some(Action::Switch("KeepBackground"))
+    );
     for y in [202., 281., 360., 439., 518.] {
         assert_eq!(hit(&mut ui, 512., y), None);
     }
@@ -129,11 +158,11 @@ fn gpu_layers_and_input() -> Result<()> {
     ui.activate(Action::Tab(Page::Category(Category::Render)));
     ui.activate(Action::Options(Module::Keystrokes));
     render(&mut ui);
-    assert_eq!(hit(&mut ui, 540., 305.), Some(Action::Slider(3)));
+    assert_eq!(hit(&mut ui, 540., 305.), Some(Action::Slider("InputScale")));
     ui.held = ui.hit();
     ui.pointer.x = 900.;
     ui.move_slider();
-    assert_eq!(ui.modules.input.scale, 150.);
+    assert_eq!(ui.modules.input.scale.get(), 150.);
     ui.held = None;
     ui.activate(Action::Back);
     ui.pointer = Point::new(-1., -1.);
@@ -151,6 +180,17 @@ fn gpu_layers_and_input() -> Result<()> {
         }
     }
     assert!(render(&mut ui).2);
+    ui.activate(Action::Toggle(Module::Lyrics));
+    ui.modules.lyrics.sample_text();
+    ui.modules.tick(&mut ui.redrawHud);
+    ui.modules.lyrics.translation.set(true);
+    assert!(!render(&mut ui).2);
+    ui.modules.lyrics.offset.set(2000.);
+    assert!(render(&mut ui).2);
+    ui.modules.lyrics.offset.set(-3000.);
+    assert!(render(&mut ui).2);
+    ui.activate(Action::Toggle(Module::Lyrics));
+    assert!(render(&mut ui).2);
     ui.activate(Action::Toggle(Module::ClickGui));
     for id in Module::ALL {
         ui.activate(Action::Options(id));
@@ -162,5 +202,26 @@ fn gpu_layers_and_input() -> Result<()> {
         }
         ui.activate(Action::Back);
     }
+    use crate::common::{config::ClientConfig, value::NumberValue};
+    let speed = ui.preferences.profiles.register(
+        "TestSpeed",
+        "Animation speed",
+        NumberValue::new(0.3, 0.1..=0.5, 0.1, ""),
+    );
+    ui.activate(Action::Tab(Page::Profiles));
+    ui.pointer = Point::new(-1., -1.);
+    render(&mut ui);
+    assert_eq!(hit(&mut ui, 700., 231.), Some(Action::Slider("TestSpeed")));
+    ui.held = ui.hit();
+    ui.move_slider();
+    ui.held = None;
+    assert_eq!(speed.to_string(), "0.4");
+    let file = std::env::temp_dir().join(format!("grass-settings-{}.ini", std::process::id()));
+    let config = ClientConfig(file.clone());
+    config.save(&ui.modules, &ui.preferences)?;
+    speed.set(0.1);
+    config.load(&mut ui.modules, &ui.preferences);
+    std::fs::remove_file(file)?;
+    assert_eq!(speed.to_string(), "0.4");
     Ok(())
 }

@@ -24,18 +24,21 @@ fn click_gui_releases_itself_without_closing_the_window() {
 fn settings_update_module_state_and_hud_independently() {
     let mut ui = Ui::default();
     ui.activate(Action::Toggle(Module::ClickGui));
-    ui.activate(Action::Switch(0));
-    assert!(ui.modules.crosshair.centerDot);
-    ui.activate(Action::Switch(2));
-    assert!(!ui.modules.clock.seconds);
+    ui.activate(Action::Options(Module::Crosshair));
+    ui.activate(Action::Switch("CrosshairCenterDot"));
+    assert!(ui.modules.crosshair.centerDot.get());
+    ui.activate(Action::Options(Module::Clock));
+    ui.activate(Action::Switch("ClockSeconds"));
+    assert!(!ui.modules.clock.seconds.get());
     ui.dirty = false;
     ui.redrawHud = false;
     ui.modules.tick(&mut ui.redrawHud);
     assert!(ui.redrawHud);
     assert!(!ui.dirty);
     ui.redrawHud = false;
-    ui.activate(Action::Switch(4));
-    assert!(!ui.tiltEnabled);
+    ui.activate(Action::Tab(Page::Theme));
+    ui.activate(Action::Switch("PanelTilt"));
+    assert!(!ui.preferences.tiltEnabled.get());
     assert!(!ui.redrawHud);
 }
 
@@ -48,7 +51,7 @@ fn capture_rebind_clear_and_cancel() {
     ui.activate(Action::Bind);
     ui.bind_key(VK_INSERT.0);
     assert!(ui.binding && ui.bindError.is_some());
-    assert_eq!(ui.modules[Module::Mouse].bind, None);
+    assert_eq!(ui.modules[Module::Mouse].bind.get(), None);
     ui.bind_key(VK_F8.0);
     assert!(!ui.binding);
     ui.poll_binds(|key| key == VK_F8.0);
@@ -60,7 +63,7 @@ fn capture_rebind_clear_and_cancel() {
     }
     ui.activate(Action::Bind);
     ui.bind_key(VK_ESCAPE.0);
-    assert_eq!(ui.modules[Module::Mouse].bind, Some(VK_F8.0));
+    assert_eq!(ui.modules[Module::Mouse].bind.get(), Some(VK_F8.0));
     ui.activate(Action::Bind);
     ui.bind_key(VK_F9.0);
     ui.poll_binds(|_| false);
@@ -68,7 +71,7 @@ fn capture_rebind_clear_and_cancel() {
     assert!(ui.modules[Module::Mouse].enabled);
     ui.activate(Action::Bind);
     ui.bind_key(VK_DELETE.0);
-    assert_eq!(ui.modules[Module::Mouse].bind, None);
+    assert_eq!(ui.modules[Module::Mouse].bind.get(), None);
     ui.activate(Action::Options(Module::ClickGui));
     ui.activate(Action::ClearBind);
     assert!(!ui.modules.has_binds());
@@ -132,8 +135,8 @@ fn close_respects_background_setting() {
     assert!(!ui.visible && !ui.exitRequested);
     ui.activate(Action::Toggle(Module::ClickGui));
     ui.activate(Action::Tab(Page::Profiles));
-    ui.activate(Action::Switch(6));
-    assert!(!ui.keepBackground && ui.configChanged);
+    ui.activate(Action::Switch("KeepBackground"));
+    assert!(!ui.preferences.keepBackground.get() && ui.configChanged);
     ui.activate(Action::Hide);
     assert!(!ui.exitRequested);
     ui.activate(Action::Toggle(Module::ClickGui));

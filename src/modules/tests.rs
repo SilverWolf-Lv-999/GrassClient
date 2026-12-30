@@ -9,7 +9,7 @@ fn registration_and_global_search() {
     }
     assert_eq!(
         Module::ALL.map(|id| modules[id].enabled),
-        [true, true, true, false, false, true, false, true]
+        [true, true, true, false, false, true, false, true, false]
     );
     for (category, expected) in [
         (Category::App, &[Module::Watermark, Module::ArrayList][..]),
@@ -21,6 +21,7 @@ fn registration_and_global_search() {
                 Module::Keystrokes,
                 Module::Mouse,
                 Module::Notifcation,
+                Module::Lyrics,
             ],
         ),
         (Category::Other, &[Module::Clock]),
@@ -67,15 +68,27 @@ fn binds_survive_restart_without_resetting_other_settings() {
     modules
         .set_bind(Module::Watermark, Some(VK_INSERT.0))
         .unwrap();
-    config.save(&modules, false).unwrap();
+    modules.lyrics.color.set(0x0c96d4);
+    modules.lyrics.size.set(135.);
+    modules.lyrics.offset.set(-750.);
+    modules.lyrics.translation.set(true);
+    modules.set_bind(Module::Lyrics, Some(0x75)).unwrap();
+    let prefs = crate::common::config::Preferences::default();
+    prefs.keepBackground.set(false);
+    config.save(&modules, &prefs).unwrap();
     let mut restored = ModulesManager::default();
     restored.toggle(Module::Clock);
-    let mut keep_background = true;
-    config.load(&mut restored, &mut keep_background);
-    assert!(!keep_background);
+    let prefs = crate::common::config::Preferences::default();
+    config.load(&mut restored, &prefs);
+    assert!(!prefs.keepBackground.get());
+    assert_eq!(restored[Module::Lyrics].bind.get(), Some(0x75));
+    assert_eq!(restored.lyrics.color.get(), 0x0c96d4);
+    assert_eq!(restored.lyrics.size.get(), 135.);
+    assert_eq!(restored.lyrics.offset.get(), -750.);
+    assert!(restored.lyrics.translation.get());
     std::fs::remove_file(file).unwrap();
-    assert_eq!(restored[Module::ClickGui].bind, None);
-    assert_eq!(restored[Module::Watermark].bind, Some(VK_INSERT.0));
+    assert_eq!(restored[Module::ClickGui].bind.get(), None);
+    assert_eq!(restored[Module::Watermark].bind.get(), Some(VK_INSERT.0));
     assert!(!restored[Module::Clock].enabled);
 }
 
@@ -95,4 +108,44 @@ fn sound_survives_notifications_being_turned_off() {
     assert_eq!(modules.tick(&mut redraw), u32::MAX);
     modules.toggle(Module::Notifcation);
     assert_eq!(modules.tick(&mut redraw), 16);
+}
+
+#[test]
+fn module_values_are_shared_and_scoped() {
+    use crate::common::value::Value;
+    let modules = ModulesManager::default();
+    for id in Module::ALL {
+        let Some(Value::Bind(bind)) = modules[id].settings.get(modules[id].name) else {
+            panic!()
+        };
+        assert_eq!(bind.get(), modules[id].bind.get());
+    }
+    let settings = &modules[Module::Lyrics].settings;
+    assert!(settings.iter().map(|s| s.name).eq([
+        "Bind",
+        "Color",
+        "Text size",
+        "Time offset",
+        "Translation"
+    ]));
+    let Some(Value::Number(size)) = settings.get("LyricsSize") else {
+        panic!()
+    };
+    size.set(137.);
+    assert_eq!(modules.lyrics.size.get(), 135.);
+    size.set(999.);
+    assert_eq!(modules.lyrics.size.get(), 200.);
+    size.set(f32::NAN);
+    assert_eq!(modules.lyrics.size.get(), 200.);
+    let Some(Value::Number(scale)) = modules[Module::Mouse].settings.get("InputScale") else {
+        panic!()
+    };
+    scale.set(116.);
+    let Some(Value::Number(keyboard)) = modules[Module::Keystrokes].settings.get("InputScale")
+    else {
+        panic!()
+    };
+    assert_eq!(keyboard.get(), 116.);
+    assert_eq!(modules.input.scale.get(), 116.);
+    assert!(settings.get("InputScale").is_none());
 }

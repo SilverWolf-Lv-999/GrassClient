@@ -1,23 +1,32 @@
 mod crosshair;
 mod keystrokes;
+mod lyrics;
 mod mouse;
 mod notifcation;
 
 pub use crosshair::Crosshair;
 pub(super) use keystrokes::Keystrokes;
+pub use lyrics::Lyrics;
 pub(super) use mouse::Mouse;
 pub use notifcation::Notifcation;
 
+use crate::common::value::{NumberValue, Settings};
+
 pub struct InputStyle {
-    pub scale: f32,
-    pub opacity: f32,
+    pub scale: NumberValue,
+    pub opacity: NumberValue,
 }
 
-impl Default for InputStyle {
-    fn default() -> Self {
+impl InputStyle {
+    pub fn new() -> Self {
         Self {
-            scale: 100.,
-            opacity: 65.,
+            scale: NumberValue::new(100., 60.0..=150., 1., "%"),
+            opacity: NumberValue::new(65., 0.0..=100., 1., "%"),
         }
+    }
+
+    pub fn register(&self, settings: &mut Settings) {
+        settings.register("InputScale", "Keyboard and mouse scale", self.scale.clone());
+        settings.register("InputOpacity", "Background opacity", self.opacity.clone());
     }
 }
