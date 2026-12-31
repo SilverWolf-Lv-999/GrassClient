@@ -169,13 +169,37 @@ fn gpu_layers_and_input() -> Result<()> {
     for (page, module) in [
         (Page::Category(Category::App), Some(Module::Watermark)),
         (Page::Category(Category::Other), None),
-        (Page::Category(Category::Web), None),
+        (Page::Category(Category::Web), Some(Module::WebProtect)),
         (Page::Category(Category::Misc), Some(Module::ClickGui)),
     ] {
         ui.activate(Action::Tab(page));
         ui.pointer = Point::new(-1., -1.);
         render(&mut ui);
         assert_eq!(hit(&mut ui, 835., 147.), module.map(Action::Toggle));
+        if module == Some(Module::WebProtect) {
+            for (x, y, expected) in [
+                (760., 143., Action::Options(Module::WebProtect)),
+                (845., 291., Action::List("WebProtectProfiles")),
+                (803., 525., Action::EditItem(None)),
+                (505., 143., Action::Text("folder")),
+                (805., 525., Action::SaveItem),
+                (780., 143., Action::EditItem(Some(0))),
+                (690., 525., Action::CancelItem),
+                (840., 143., Action::RemoveItem(0)),
+                (175., 63., Action::Back),
+                (175., 63., Action::Back),
+            ] {
+                assert_eq!(hit(&mut ui, x, y), Some(expected));
+                ui.activate(expected);
+                if let Action::Text(_) = expected {
+                    let text = r"C:\Browser\Default";
+                    for c in text.chars() {
+                        ui.activate(Action::Input(c));
+                    }
+                }
+                render(&mut ui);
+            }
+        }
     }
     ui.activate(Action::Tab(Page::Category(Category::App)));
     ui.activate(Action::Options(Module::Watermark));

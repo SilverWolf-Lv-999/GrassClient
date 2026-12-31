@@ -1,10 +1,28 @@
 mod color;
+mod list;
 mod mode;
 mod number;
 pub use color::ColorValue;
+pub use list::ListValue;
 pub use mode::ModeValue;
 pub use number::NumberValue;
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
+
+#[derive(Clone, Default)]
+pub struct StringValue(Rc<RefCell<String>>);
+
+impl StringValue {
+    pub fn get(&self) -> String {
+        self.0.borrow().clone()
+    }
+
+    pub fn set(&self, value: impl Into<String>) {
+        *self.0.borrow_mut() = value.into();
+    }
+}
 
 #[derive(Clone)]
 pub struct Shared<T>(Rc<Cell<T>>);
@@ -26,6 +44,8 @@ pub type BindValue = Shared<Option<u16>>;
 
 #[derive(Clone)]
 pub enum Value {
+    String(StringValue),
+    List(ListValue),
     Boolean(BooleanValue),
     Mode(ModeValue),
     Number(NumberValue),
@@ -41,7 +61,7 @@ macro_rules! value_types {
     )*};
 }
 
-value_types!(BooleanValue=>Boolean, ModeValue=>Mode, NumberValue=>Number, ColorValue=>Color, BindValue=>Bind);
+value_types!(StringValue=>String, ListValue=>List, BooleanValue=>Boolean, ModeValue=>Mode, NumberValue=>Number, ColorValue=>Color, BindValue=>Bind);
 
 pub struct Setting {
     pub key: &'static str,

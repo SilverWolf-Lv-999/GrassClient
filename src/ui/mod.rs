@@ -1,5 +1,6 @@
 mod color_picker;
 mod gui;
+mod list;
 mod motion;
 
 pub use color_picker::ColorPart;
@@ -56,6 +57,13 @@ pub enum Action {
     Switch(&'static str),
     Select(&'static str, &'static str),
     Slider(&'static str),
+    Text(&'static str),
+    List(&'static str),
+    ListPage(usize),
+    EditItem(Option<usize>),
+    RemoveItem(usize),
+    SaveItem,
+    CancelItem,
     Search,
     Input(char),
     Clear,
@@ -80,6 +88,10 @@ pub struct Ui {
     pub exitRequested: bool,
     pub searching: bool,
     pub query: String,
+    pub editing: Option<&'static str>,
+    caret: usize,
+    selectAll: bool,
+    list: Option<list::Editor>,
     filtered: Vec<Module>,
     controls: motion::Controls,
     pageProgress: f32,
@@ -118,6 +130,10 @@ impl Default for Ui {
             exitRequested: false,
             searching: false,
             query: String::new(),
+            editing: None,
+            caret: 0,
+            selectAll: false,
+            list: None,
             filtered: Vec::with_capacity(Module::ALL.len()),
             controls: motion::Controls::default(),
             pageProgress: 0.,
@@ -148,6 +164,13 @@ impl Default for Ui {
 
 impl Ui {
     fn settings(&self) -> Option<&Settings> {
+        if let Some(row) = self
+            .list
+            .as_ref()
+            .and_then(|editor| editor.draft.as_deref())
+        {
+            return Some(row);
+        }
         match (self.detail, self.tab) {
             (Some(module), _) => Some(&self.modules[module].settings),
             (_, Page::Theme) => Some(&self.preferences.theme),
@@ -208,7 +231,7 @@ impl Ui {
             }
             _ => false,
         };
-        if changed {
+        if changed && self.list.is_none() {
             self.configChanged = true;
             self.redrawHud |= self.detail.is_some();
         }
@@ -216,7 +239,7 @@ impl Ui {
 
     pub fn poll_binds(&mut self, is_down: impl Fn(u16) -> bool) {
         let pressed = self.modules.pressed(is_down);
-        if self.binding || (self.visible && self.searching) {
+        if self.binding || (self.visible && (self.searching || self.editing.is_some())) {
             return;
         }
         for id in pressed {
@@ -248,6 +271,13 @@ impl Ui {
     }
 
     pub fn activate(&mut self, action: Action) {
+        if let Action::Input(c) = action
+            && self.editing.is_some()
+        {
+            self.input_text(c);
+            return;
+        }
+        self.editing = None;
         let previous = (self.tab, self.detail);
         if let Some(control) = self.controls.states.get_mut(&action) {
             control.press = 1.;
@@ -273,9 +303,42 @@ impl Ui {
             },
             Action::Options(module) => self.detail = Some(module),
             Action::ClearBind => {
-                self.bind_key(windows::Win32::UI::Input::KeyboardAndMouse::VK_DELETE.0)
+                if self.list.is_none() {
+                    self.bind_key(windows::Win32::UI::Input::KeyboardAndMouse::VK_DELETE.0)
+                }
+            }
+            Action::Back | Action::CancelItem if self.list.is_some() => {
+                if self.list.as_mut().unwrap().draft.take().is_none() {
+                    self.list = None;
+                }
             }
             Action::Back => self.detail = None,
+            Action::Text(key) => {
+                if let Some(Value::String(v)) = self.settings().and_then(|s| s.get(key)) {
+                    self.caret = v.get().len();
+                    self.editing = Some(key);
+                    self.selectAll = false;
+                }
+            }
+            Action::List(key) => {
+                if let Some(Value::List(v)) = self.settings().and_then(|s| s.get(key)) {
+                    self.list = Some(list::Editor::new(v.clone()));
+                }
+            }
+            Action::ListPage(_)
+            | Action::EditItem(_)
+            | Action::RemoveItem(_)
+            | Action::SaveItem => {
+                if let Some(editor) = &mut self.list {
+                    match editor.activate(action) {
+                        Ok(changed) => {
+                            self.configChanged |= changed;
+                            self.redrawHud |= changed;
+                        }
+                        Err(message) => self.bindError = Some(message),
+                    }
+                }
+            }
             Action::Close if !self.preferences.keepBackground.get() => self.exitRequested = true,
             Action::Close | Action::Hide => {
                 if self.visible {
@@ -290,6 +353,7 @@ impl Ui {
             Action::Select(key, option) => {
                 if let Some(Value::Mode(mode)) = self.settings().and_then(|s| s.get(key))
                     && mode.set(option)
+                    && self.list.is_none()
                 {
                     self.redrawHud |= self.detail.is_some();
                     self.configChanged = true;
@@ -300,11 +364,13 @@ impl Ui {
                     let old = value.get();
                     value.set(!old);
                     let value = value.clone();
-                    self.switches
-                        .entry(key)
-                        .or_insert((value, old as u8 as f32));
-                    self.redrawHud |= self.detail.is_some();
-                    self.configChanged = true;
+                    if self.list.is_none() {
+                        self.switches
+                            .entry(key)
+                            .or_insert((value, old as u8 as f32));
+                        self.redrawHud |= self.detail.is_some();
+                        self.configChanged = true;
+                    }
                 }
             }
             Action::Clear => self.query.clear(),
@@ -316,7 +382,20 @@ impl Ui {
             Action::Slider(_) | Action::Picker(..) => self.move_slider(),
             _ => {}
         }
-        if previous != (self.tab, self.detail) {
+        if matches!(action, Action::Tab(_) | Action::Options(_)) {
+            self.list = None;
+        }
+        if previous != (self.tab, self.detail)
+            || matches!(
+                action,
+                Action::List(_)
+                    | Action::ListPage(_)
+                    | Action::EditItem(_)
+                    | Action::Back
+                    | Action::CancelItem
+                    | Action::SaveItem
+            )
+        {
             self.pageProgress = 0.;
             self.controls.states.retain(|action, _| {
                 matches!(action, Action::Tab(_) | Action::Hide | Action::Close)

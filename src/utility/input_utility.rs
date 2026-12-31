@@ -1,5 +1,30 @@
 use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 
+pub fn clipboard_text() -> Option<String> {
+    use windows::Win32::{
+        Foundation::HGLOBAL,
+        System::{DataExchange::*, Memory::*},
+    };
+    unsafe {
+        OpenClipboard(None).ok()?;
+        let text = GetClipboardData(13).ok().and_then(|handle| {
+            let memory = HGLOBAL(handle.0);
+            let length = GlobalSize(memory) / 2;
+            let ptr = GlobalLock(memory).cast::<u16>();
+            if ptr.is_null() {
+                return None;
+            }
+            let slice = std::slice::from_raw_parts(ptr, length);
+            let end = slice.iter().position(|&c| c == 0).unwrap_or(length);
+            let text = String::from_utf16_lossy(&slice[..end]);
+            let _ = GlobalUnlock(memory);
+            Some(text)
+        });
+        let _ = CloseClipboard();
+        text
+    }
+}
+
 pub fn poll_keys<const N: usize>(keys: &mut [bool; N], codes: [i32; N]) -> bool {
     let mut changed = false;
     for (key, code) in keys.iter_mut().zip(codes) {

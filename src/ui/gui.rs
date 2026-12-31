@@ -134,6 +134,20 @@ impl Ui {
             d.round(back, 16., blend(0xb0000000, 0x33ffffff, state.hover));
             d.icon("\u{e72b}", 175., 63., 18., WHITE);
             d.text(self.modules[module].name, 210., 63., 19., WHITE, 0.);
+            if let Some(editor) = &self.list {
+                d.text(
+                    if editor.draft.is_some() {
+                        " / Edit item"
+                    } else {
+                        " / List"
+                    },
+                    356.,
+                    63.,
+                    16.,
+                    MUTED,
+                    0.,
+                );
+            }
             d.text(
                 self.modules[module].category.name(),
                 755.,
@@ -216,12 +230,19 @@ impl Ui {
         let mut height: f32 = 74.;
         let settings = self.settings();
         let mut colors = 0;
-        if let Some(module) = self.detail {
+        if let Some(editor) = &self.list {
+            editor.draw(d, controls, accent, self.bindError);
+            if editor.draft.is_none() {
+                return;
+            }
+        } else if let Some(module) = self.detail {
             rows.push((self.modules[module].name, Action::Toggle(module), None));
         }
         if let Some(settings) = settings {
             for setting in settings.visible() {
                 let action = match &setting.value {
+                    Value::List(_) => Action::List(setting.key),
+                    Value::String(_) => Action::Text(setting.key),
                     Value::Bind(_) => Action::Bind,
                     Value::Mode(mode) => Action::Select(setting.key, mode.get()),
                     Value::Boolean(_) => Action::Switch(setting.key),
@@ -297,7 +318,8 @@ impl Ui {
             }
         }
         let extra = 90.;
-        height = height.min((462. - colors as f32 * extra) / rows.len() as f32);
+        let available = if self.list.is_some() { 350. } else { 462. };
+        height = height.min((available - colors as f32 * extra) / rows.len() as f32);
         let mut cursor = top;
         for (index, (label, action, setting)) in rows.iter().copied().enumerate() {
             let y = cursor;
@@ -331,11 +353,84 @@ impl Ui {
                 0.
             };
             match action {
+                Action::List(key) => {
+                    if key == "WebProtectProfiles" {
+                        let (status, limited) = self.modules.webProtect.status();
+                        d.text(
+                            &status,
+                            166.,
+                            mid + 72.,
+                            15.,
+                            if limited { 0xffffa9a9 } else { accent },
+                            0.,
+                        );
+                        d.text(
+                            "Edge, Chrome, Brave and Chromium profiles are detected automatically.",
+                            166.,
+                            mid + 106.,
+                            14.,
+                            MUTED,
+                            0.,
+                        );
+                        d.text("Turn protection off before you change browser settings or edit the list.", 166., mid + 133., 14., MUTED, 0.);
+                    }
+                    let Some(Value::List(value)) = setting else {
+                        continue;
+                    };
+                    d.text(label, 166., mid, 16., WHITE, 0.);
+                    d.text(
+                        &format!("{} items", value.rows().len()),
+                        821.,
+                        mid,
+                        15.,
+                        MUTED,
+                        1.,
+                    );
+                    d.icon("\u{e76c}", 846., mid, 14., accent);
+                }
+                Action::Text(key) => {
+                    let Some(Value::String(value)) = setting else {
+                        continue;
+                    };
+                    d.text(label, 166., mid, 16., WHITE, 0.);
+                    let active = self.editing == Some(key);
+                    let text = value.get();
+                    let bounds = Rect::from_xywh(330., mid - 20., 536., 40.);
+                    d.round(bounds, 10., if active { 0xc0000000 } else { 0x86000000 });
+                    d.canvas.save();
+                    d.canvas
+                        .clip_rect(Rect::from_xywh(342., mid - 18., 512., 36.), None, true);
+                    if text.is_empty() && !active {
+                        d.text("Click to enter text", 343., mid, 15., MUTED, 0.);
+                    } else {
+                        let prefix = if active { &text[..self.caret] } else { "" };
+                        let width = d.text(prefix, 0., 0., 15., 0, 0.);
+                        let x = 343_f32.min(850. - width);
+                        if active && self.selectAll {
+                            d.round(Rect::from_xywh(x, mid - 12., width, 24.), 3., 0x555591ff);
+                        }
+                        d.text(&text, x, mid, 15., WHITE, 0.);
+                        if active {
+                            d.line(
+                                (x + width + 1., mid - 9.),
+                                (x + width + 1., mid + 9.),
+                                1.,
+                                accent,
+                            );
+                        }
+                    }
+                    d.canvas.restore();
+                }
                 Action::Toggle(_) | Action::Switch(_) => {
                     let t = match action {
                         Action::Toggle(module) => {
                             let i = module as usize;
                             let info = &self.modules[module];
+                            if module == Module::WebProtect
+                                && let Some(error) = self.modules.webProtect.error
+                            {
+                                d.text(error, 307., mid, 14., 0xffffa9a9, 0.);
+                            }
                             if self.detail.is_none() {
                                 d.text(label, 166., mid, 17., WHITE, 0.);
                                 let mut right = 717.;

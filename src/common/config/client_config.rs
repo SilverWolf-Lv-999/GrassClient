@@ -37,6 +37,16 @@ impl ClientConfig {
                 continue;
             };
             match &setting.value {
+                Value::String(v) => {
+                    if let Ok(s) = serde_json::from_str::<String>(raw) {
+                        v.set(s);
+                    }
+                }
+                Value::List(v) => {
+                    if let Ok(rows) = serde_json::from_str(raw) {
+                        let _ = v.restore(rows);
+                    }
+                }
                 Value::Mode(v) => {
                     v.set(raw);
                 }
@@ -90,6 +100,8 @@ impl ClientConfig {
             }
             let key = setting.key;
             match &setting.value {
+                Value::String(v) => writeln!(text, "{key}={}", serde_json::Value::String(v.get())),
+                Value::List(v) => writeln!(text, "{key}={}", v.json()),
                 Value::Bind(v) => writeln!(text, "{key}={}", v.get().unwrap_or_default()),
                 Value::Mode(v) => writeln!(text, "{key}={}", v.get()),
                 Value::Boolean(v) => writeln!(text, "{key}={}", u8::from(v.get())),

@@ -4,6 +4,7 @@ use super::{
     app::{ArrayList, Watermark},
     misc::ClickGui,
     render::{Crosshair, DynamicIsLand, InputStyle, Keystrokes, Lyrics, Mouse, Notifcation},
+    web::WebProtect,
 };
 use std::ops::Index;
 
@@ -82,6 +83,7 @@ register_modules! {
     notifcation: Notifcation(),
     lyrics: Lyrics(),
     island: DynamicIsLand(),
+    webProtect: WebProtect(),
 }
 
 impl ModulesManager {
@@ -105,7 +107,9 @@ impl ModulesManager {
     pub fn set_enabled(&mut self, id: Module, enabled: bool) -> Option<ModuleEvent> {
         let event = self.module_mut(id).set_enabled(enabled)?;
         self.sync_listeners(id);
-        self.feedback(id, enabled);
+        if self[id].is_enabled() == enabled || id == Module::ClickGui {
+            self.feedback(id, enabled);
+        }
         Some(event)
     }
 

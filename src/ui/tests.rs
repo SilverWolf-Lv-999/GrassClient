@@ -1,6 +1,91 @@
 use super::*;
 
 #[test]
+fn edit_profile_list_and_discard_invalid_drafts() {
+    use windows::Win32::UI::Input::KeyboardAndMouse::*;
+    let mut ui = Ui::default();
+    ui.activate(Action::Toggle(Module::ClickGui));
+    ui.activate(Action::Options(Module::WebProtect));
+    ui.activate(Action::List("WebProtectProfiles"));
+    let Some(Value::List(profiles)) = ui.modules[Module::WebProtect]
+        .settings
+        .get("WebProtectProfiles")
+        .cloned()
+    else {
+        panic!()
+    };
+    ui.activate(Action::EditItem(None));
+    ui.activate(Action::SaveItem);
+    assert!(ui.bindError.is_some());
+    assert!(profiles.rows().is_empty());
+    ui.activate(Action::Text("folder"));
+    ui.poll_binds(|key| key == VK_INSERT.0);
+    assert!(ui.visible);
+    for c in r"C:\中文\Tst".chars() {
+        ui.activate(Action::Input(c));
+    }
+    assert!(ui.text_key(VK_LEFT.0));
+    assert!(ui.text_key(VK_LEFT.0));
+    ui.activate(Action::Input('e'));
+    assert!(ui.text_key(VK_TAB.0));
+    assert!(!ui.configChanged);
+    ui.activate(Action::SaveItem);
+    assert!(ui.configChanged);
+    assert_eq!(
+        profiles.json(),
+        serde_json::json!([{"folder":r"C:\中文\Test"}])
+    );
+    ui.activate(Action::EditItem(Some(0)));
+    ui.activate(Action::Text("folder"));
+    ui.activate(Action::Input('\u{1}'));
+    ui.activate(Action::Input('x'));
+    ui.activate(Action::Back);
+    assert_eq!(profiles.json()[0]["folder"], r"C:\中文\Test");
+    ui.activate(Action::RemoveItem(0));
+    assert!(profiles.rows().is_empty());
+    ui.activate(Action::Back);
+    assert_eq!(ui.detail, Some(Module::WebProtect));
+}
+
+#[test]
+fn mixed_list_values_round_trip_and_paginate() {
+    use crate::common::value::{ListValue, NumberValue, StringValue};
+    let list = ListValue::new(
+        || {
+            let mut row = Settings::default();
+            row.register("name", "Name", StringValue::default());
+            row.register("amount", "Amount", NumberValue::new(2., 0.0..=10., 0.5, ""));
+            row.register("active", "Active", BooleanValue::new(true));
+            row
+        },
+        |_| Ok(()),
+    );
+    let mut editor = list::Editor::new(list.clone());
+    for i in 0..6 {
+        editor.activate(Action::EditItem(None)).unwrap();
+        let draft = editor.draft.as_ref().unwrap();
+        let Some(Value::String(name)) = draft.get("name") else {
+            panic!()
+        };
+        name.set(format!("item={i}\n"));
+        let Some(Value::Number(number)) = draft.get("amount") else {
+            panic!()
+        };
+        number.set(i as f32 + 0.4);
+        editor.activate(Action::SaveItem).unwrap();
+    }
+    let data = list.json();
+    assert_eq!(
+        data[5],
+        serde_json::json!({"name":"item=5\n","amount":5.5,"active":true})
+    );
+    editor.activate(Action::RemoveItem(5)).unwrap();
+    assert_eq!(list.rows().len(), 5);
+    list.restore(data.as_array().unwrap().clone()).unwrap();
+    assert_eq!(list.json(), data);
+}
+
+#[test]
 fn click_gui_releases_itself_without_closing_the_window() {
     let mut ui = Ui::default();
     assert_eq!(ui.modules[Module::ClickGui].category, Category::Misc);

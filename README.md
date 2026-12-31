@@ -29,6 +29,14 @@ Grass Client is a customizable desktop overlay for Windows. Use **ClickGUI** to 
 | ![Lyrics color, size and timing controls](images/clickgui-2.png) | ![HUD with a clock, crosshair, input display and notifications](images/hud-1.png) |
 | Adjust text color, size and timing. Toggle translation and glow. | See active modules in the top right and input in the bottom left. |
 
+## Browser settings protection
+
+Set your home page, startup pages and default search engine in the browser first. Close the browser to let it save those settings, then enable **Web → WebProtect**. Turn it off before making intentional changes. Each activation takes a fresh snapshot in memory. Protection stops when disabled or when Grass Client exits.
+
+WebProtect watches the current user's Chrome, Edge, Brave and Chromium policy keys and existing `Default` and `Profile *` folders. For a portable browser, add its local profile folder containing `Preferences` under **Extra Chromium profiles** before enabling protection. Re-enable the module to discover newly created profiles. Its settings panel shows the number of profiles and repairs.
+
+Changes to protected fields are reverted after Windows reports them, including manual edits. The browser may need a restart. This cannot block every write or repair pre-existing changes. Machine policies, extensions, browser databases and settings with changed integrity metadata are outside its scope. Check the browser if the panel reports a failed repair.
+
 ## Background mode and settings
 
 **Profiles → Keep Running in Background** is on by default. Right-click the Grass Client tray icon to reopen ClickGUI or choose **Exit Grass Client** to quit.

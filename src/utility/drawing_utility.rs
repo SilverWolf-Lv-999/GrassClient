@@ -220,6 +220,18 @@ impl Drawing<'_> {
     }
 
     pub fn text(&self, text: &str, x: f32, y: f32, size: f32, color: u32, align: f32) -> f32 {
+        if !text.is_ascii()
+            && let Some((blob, width)) = self.fonts.text_blob(text, size)
+        {
+            if color != 0 {
+                self.canvas.draw_text_blob(
+                    &blob,
+                    (x - align * width, y + size * 0.34),
+                    &ink(color),
+                );
+            }
+            return width;
+        }
         let latin = if size >= 18. {
             &self.fonts.strong
         } else {

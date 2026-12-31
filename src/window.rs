@@ -180,6 +180,7 @@ pub fn run() -> Result<()> {
                         }
                         WM_APP if wp == WM_CLOSE as usize => ui.activate(Action::Close),
                         WM_APP if message.hwnd == gui && wp == WM_KILLFOCUS as usize => {
+                            ui.editing = None;
                             ui.binding = false;
                             ui.searching = false;
                             ui.dirty = true;
@@ -230,6 +231,7 @@ pub fn run() -> Result<()> {
                                 }
                             }
                         }
+                        WM_KEYDOWN if message.hwnd == gui && ui.text_key(wp as u16) => {}
                         WM_KEYDOWN if wp == VK_DELETE.0 as usize && ui.detail.is_some() => {
                             ui.activate(Action::ClearBind);
                         }
@@ -243,7 +245,7 @@ pub fn run() -> Result<()> {
                                 ui.activate(Action::Hide);
                             }
                         }
-                        WM_CHAR if ui.searching => {
+                        WM_CHAR if ui.searching || ui.editing.is_some() => {
                             if let Some(c) = char::from_u32(wp as u32) {
                                 ui.activate(Action::Input(c));
                             }
@@ -264,6 +266,7 @@ pub fn run() -> Result<()> {
                             );
                             ui.dirty = true;
                             if message.message != WM_MOUSEMOVE {
+                                ui.editing = None;
                                 ui.binding = false;
                                 ui.bindError = None;
                             }
@@ -356,6 +359,13 @@ pub fn run() -> Result<()> {
                     }
                 }
                 let mut wait = ui.modules.post_tick(&mut ui.redrawHud);
+                if ui.visible
+                    && ui.detail == Some(Module::WebProtect)
+                    && ui.modules[Module::WebProtect].is_enabled()
+                {
+                    wait = wait.min(250);
+                    ui.dirty |= ui.modules.webProtect.changed();
+                }
                 island.update(&mut ui, &mut graphics, &fonts, w, scale)?;
                 if ui.binding || ui.modules.has_binds() {
                     wait = wait.min(16);
