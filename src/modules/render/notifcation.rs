@@ -1,3 +1,4 @@
+use crate::modules::events::Listeners;
 use crate::modules::{Category, ModuleBase, ModuleEvent, ModuleLifecycle};
 use crate::utility::drawing_utility::{Drawing, ink};
 use skia_safe::{Point, Rect};
@@ -41,7 +42,7 @@ impl Notifcation {
         });
     }
 
-    pub fn tick(&mut self, now: Instant, redraw: &mut bool) -> u32 {
+    fn tick(&mut self, now: Instant, redraw: &mut bool) -> u32 {
         if self.queue.is_empty() {
             return u32::MAX;
         }
@@ -56,7 +57,7 @@ impl Notifcation {
         if self.queue.is_empty() { u32::MAX } else { 16 }
     }
 
-    pub fn draw(&self, d: &Drawing, width: f32, height: f32) {
+    fn draw(&self, d: &Drawing, width: f32, height: f32) {
         let now = Instant::now();
         let mut bottom = height - self.inset.y - 16.;
         for notice in self.queue.iter().rev() {
@@ -139,6 +140,16 @@ mod tests {
 }
 
 impl ModuleLifecycle for Notifcation {
+    fn listeners(&self) -> Listeners {
+        Listeners {
+            tick: Some(|m, e| m.notifcation.tick(e.now, e.redraw)),
+            hud: Some(|m, e| m.notifcation.draw(e.drawing, e.width, e.height)),
+            layer: u8::MAX,
+            toggle: Some(|m, id, enabled| m.notifcation.push(m[id].name, enabled)),
+            ..Default::default()
+        }
+    }
+
     fn on_disable(&mut self) -> ModuleEvent {
         self.queue.clear();
         ModuleEvent::RedrawHud

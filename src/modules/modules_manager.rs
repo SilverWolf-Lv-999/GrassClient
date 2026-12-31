@@ -1,10 +1,10 @@
+use super::events::EventBus;
 use super::{
     Category, ModuleBase, ModuleEvent, ModuleLifecycle,
     app::{ArrayList, Watermark},
     misc::ClickGui,
     render::{Crosshair, DynamicIsLand, InputStyle, Keystrokes, Lyrics, Mouse, Notifcation},
 };
-use crate::utility::drawing_utility::Drawing;
 use std::ops::Index;
 
 macro_rules! register_modules {
@@ -19,6 +19,7 @@ macro_rules! register_modules {
         #[allow(non_snake_case)]
         pub struct ModulesManager {
             $(pub $field: $ty,)+
+            pub(super) events: EventBus,
             pub input: InputStyle,
             pub(super) bound: Vec<Module>,
             pub pendingSound: Option<bool>,
@@ -29,11 +30,19 @@ macro_rules! register_modules {
                 let $input = InputStyle::new();
                 let mut manager = Self {
                     $($field: $ty::new($($args),*),)+
+                    events: EventBus::default(),
                     input: $input,
                     bound: Vec::new(),
                     pendingSound: None,
                 };
-                manager.bound = Module::ALL.into_iter().filter(|&id| manager[id].bind.get().is_some()).collect();
+                for id in Module::ALL {
+                    if manager[id].bind.get().is_some() {
+                        manager.bound.push(id);
+                    }
+                    if manager[id].is_enabled() {
+                        manager.sync_listeners(id);
+                    }
+                }
                 manager
             }
         }
@@ -95,81 +104,21 @@ impl ModulesManager {
 
     pub fn set_enabled(&mut self, id: Module, enabled: bool) -> Option<ModuleEvent> {
         let event = self.module_mut(id).set_enabled(enabled)?;
-        if matches!(id, Module::Lyrics | Module::DynamicIsLand) {
-            self.lyrics
-                .set_tracking(self.lyrics.is_enabled() || self.island.is_enabled());
-        }
+        self.sync_listeners(id);
         self.feedback(id, enabled);
         Some(event)
     }
 
-    pub fn feedback(&mut self, id: Module, enabled: bool) {
-        self.pendingSound = Some(enabled);
-        if self.notifcation.is_enabled() {
-            self.notifcation.push(self[id].name, enabled);
+    fn sync_listeners(&mut self, id: Module) {
+        let listeners = self.module_mut(id).listeners();
+        let changed = listeners.state_changed;
+        if self[id].is_enabled() {
+            self.events.subscribe(id, listeners);
+        } else {
+            self.events.unsubscribe(id);
         }
-    }
-
-    pub fn tick(&mut self, redraw: &mut bool) -> u32 {
-        let mut wait = u32::MAX;
-        if self.watermark.is_enabled() {
-            wait = self.watermark.tick(redraw);
-        }
-        if self.keystrokes.is_enabled() {
-            *redraw |= self.keystrokes.tick();
-            wait = wait.min(16);
-        }
-        if self.mouse.is_enabled() {
-            *redraw |= self.mouse.tick();
-            wait = wait.min(16);
-        }
-        let island = self.island.is_enabled();
-        let lyrics = self.lyrics.is_enabled();
-        if lyrics || island {
-            let mut changed = false;
-            wait = wait.min(self.lyrics.tick(&mut changed, island));
-            *redraw |= lyrics && changed;
-            if island {
-                if self.island.tick(&self.lyrics, std::time::Instant::now()) {
-                    wait = wait.min(8);
-                }
-                self.island.dirty |= changed;
-            }
-        }
-        wait.min(self.notifcation.tick(std::time::Instant::now(), redraw))
-    }
-
-    pub fn draw(&self, d: &Drawing, width: f32, height: f32, accent: u32) {
-        if self.watermark.is_enabled() {
-            self.watermark.draw(d);
-        }
-        if self.arrayList.is_enabled() {
-            self.arrayList.draw(d, self, width, accent);
-        }
-        if self.crosshair.is_enabled() {
-            self.crosshair.draw(d, width / 2., height / 2., accent);
-        }
-        let keyboard = self.keystrokes.is_enabled();
-        let mouse = self.mouse.is_enabled();
-        if keyboard || mouse {
-            let scale = self.input.scale.get() / 100.;
-            let base = ((self.input.opacity.get() * 2.55).round() as u32) << 24 | 0x0c0d10;
-            d.canvas.save();
-            d.canvas.translate((18., height - 18.));
-            d.canvas.scale((scale, scale));
-            if keyboard {
-                self.keystrokes.draw(d, mouse, base, accent);
-            }
-            if mouse {
-                self.mouse.draw(d, base, accent);
-            }
-            d.canvas.restore();
-        }
-        if self.lyrics.is_enabled() {
-            self.lyrics.draw(d, width, height);
-        }
-        if self.notifcation.is_enabled() {
-            self.notifcation.draw(d, width, height);
+        if let Some(handler) = changed {
+            handler(self);
         }
     }
 }

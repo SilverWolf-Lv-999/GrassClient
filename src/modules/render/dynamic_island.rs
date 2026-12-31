@@ -1,3 +1,4 @@
+use crate::modules::events::Listeners;
 use crate::modules::{Category, ModuleBase, ModuleEvent, ModuleLifecycle};
 mod cover;
 mod spectrum;
@@ -91,7 +92,7 @@ impl DynamicIsLand {
         (face, self.flip.transform(face))
     }
 
-    pub fn draw(&self, d: &Drawing, bounds: Rect, lyrics: &Lyrics, accent: u32) {
+    fn draw(&self, d: &Drawing, bounds: Rect, lyrics: &Lyrics, accent: u32) {
         let radius = bounds.height() * 0.5;
         d.gradient(
             bounds,
@@ -174,6 +175,21 @@ impl DynamicIsLand {
 }
 
 impl ModuleLifecycle for DynamicIsLand {
+    fn listeners(&self) -> Listeners {
+        Listeners {
+            state_changed: Some(Lyrics::sync_tracking),
+            tick: Some(|m, e| {
+                if m.island.tick(&m.lyrics, e.now) {
+                    8
+                } else {
+                    u32::MAX
+                }
+            }),
+            island: Some(|m, e| m.island.draw(e.drawing, e.bounds, &m.lyrics, e.accent)),
+            ..Default::default()
+        }
+    }
+
     fn on_disable(&mut self) -> ModuleEvent {
         self.dirty = false;
         self.hovered = false;

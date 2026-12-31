@@ -1,3 +1,4 @@
+use crate::modules::events::Listeners;
 use crate::modules::{Category, ModuleBase, ModuleLifecycle};
 use crate::{
     modules::{Module, ModulesManager},
@@ -20,7 +21,7 @@ impl ArrayList {
         }
     }
 
-    pub fn draw(&self, d: &Drawing, modules: &ModulesManager, width: f32, accent: u32) {
+    fn draw(&self, d: &Drawing, modules: &ModulesManager, width: f32, accent: u32) {
         let rows = self.rows.get_or_init(|| {
             let mut rows: Vec<_> = Module::ALL
                 .into_iter()
@@ -47,4 +48,11 @@ impl ArrayList {
     }
 }
 
-impl ModuleLifecycle for ArrayList {}
+impl ModuleLifecycle for ArrayList {
+    fn listeners(&self) -> Listeners {
+        Listeners {
+            hud: Some(|m, e| m.arrayList.draw(e.drawing, m, e.width, e.accent)),
+            ..Default::default()
+        }
+    }
+}

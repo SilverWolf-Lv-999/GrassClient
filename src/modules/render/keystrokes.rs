@@ -1,3 +1,4 @@
+use crate::modules::events::Listeners;
 use crate::modules::{Category, ModuleBase, ModuleLifecycle};
 use crate::utility::{drawing_utility::Drawing, input_utility::poll_keys};
 use skia_safe::Rect;
@@ -17,11 +18,11 @@ impl Keystrokes {
         }
     }
 
-    pub fn tick(&mut self) -> bool {
+    fn tick(&mut self) -> bool {
         poll_keys(&mut self.keys, [87, 65, 83, 68])
     }
 
-    pub fn draw(&self, d: &Drawing, mouse: bool, base: u32, accent: u32) {
+    fn draw(&self, d: &Drawing, mouse: bool, base: u32, accent: u32) {
         let dy = if mouse { 40. } else { 0. };
         for (i, label) in ["W", "A", "S", "D"].into_iter().enumerate() {
             let (x, y) = if i == 0 {
@@ -40,4 +41,20 @@ impl Keystrokes {
     }
 }
 
-impl ModuleLifecycle for Keystrokes {}
+impl ModuleLifecycle for Keystrokes {
+    fn listeners(&self) -> Listeners {
+        Listeners {
+            tick: Some(|m, e| {
+                *e.redraw |= m.keystrokes.tick();
+                16
+            }),
+            hud: Some(|m, e| {
+                m.input.draw(e, |base| {
+                    m.keystrokes
+                        .draw(e.drawing, m.mouse.is_enabled(), base, e.accent)
+                })
+            }),
+            ..Default::default()
+        }
+    }
+}

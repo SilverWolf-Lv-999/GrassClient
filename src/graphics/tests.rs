@@ -24,7 +24,7 @@ fn gpu_layers_and_input() -> Result<()> {
     .unwrap();
     let mut pixels = vec![0; info.compute_min_byte_size()];
     let mut ui = Ui::default();
-    ui.modules.tick(&mut ui.redrawHud);
+    ui.modules.post_tick(&mut ui.redrawHud);
     let mut render = |ui: &mut Ui| {
         let canvas = surface.canvas();
         canvas.clear(Color::TRANSPARENT);
@@ -289,7 +289,7 @@ fn gpu_layers_and_input() -> Result<()> {
     assert!(idle > 0);
     ui.redrawHud = false;
     ui.modules.lyrics.sample_text(true);
-    ui.modules.tick(&mut ui.redrawHud);
+    ui.modules.post_tick(&mut ui.redrawHud);
     assert!(ui.modules.island.dirty && !ui.redrawHud);
     assert_eq!(render(&mut ui).3, idle);
     ui.modules.island.tick(
@@ -300,10 +300,10 @@ fn gpu_layers_and_input() -> Result<()> {
     assert!(playing > idle * 2);
     ui.activate(Action::Toggle(Module::Lyrics));
     ui.activate(Action::Toggle(Module::Lyrics));
-    ui.modules.tick(&mut ui.redrawHud);
+    ui.modules.post_tick(&mut ui.redrawHud);
     assert_eq!(render(&mut ui).3, playing);
     ui.modules.lyrics.sample_text(false);
-    assert!(ui.modules.tick(&mut ui.redrawHud) <= 16);
+    assert!(ui.modules.post_tick(&mut ui.redrawHud) <= 16);
     assert_eq!(render(&mut ui).3, playing);
     let now = std::time::Instant::now();
     ui.modules.island.tick(
@@ -321,7 +321,7 @@ fn gpu_layers_and_input() -> Result<()> {
     assert!(render(&mut ui).2);
     ui.activate(Action::Toggle(Module::Lyrics));
     ui.modules.lyrics.sample_text(false);
-    ui.modules.tick(&mut ui.redrawHud);
+    ui.modules.post_tick(&mut ui.redrawHud);
     ui.modules.lyrics.translation.set(true);
     let normal = render(&mut ui).3;
     assert!(normal > 0);

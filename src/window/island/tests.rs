@@ -58,7 +58,7 @@ fn island_handles_input_only_inside_the_visible_capsule() -> Result<()> {
         assert!(!ui.modules.island.hovered);
         assert_eq!(ui.pointer, pointer);
         ui.modules.lyrics.sample_text(true);
-        ui.modules.tick(&mut ui.redrawHud);
+        ui.modules.post_tick(&mut ui.redrawHud);
         ui.modules.island.tick(
             &ui.modules.lyrics,
             Instant::now() + Duration::from_millis(500),
@@ -66,7 +66,7 @@ fn island_handles_input_only_inside_the_visible_capsule() -> Result<()> {
         island.update(&mut ui, &mut graphics, &fonts, 960, 1.)?;
         assert!(hit(330, 53) && !hit(301, 31));
         ui.modules.lyrics.sample_text(false);
-        ui.modules.tick(&mut ui.redrawHud);
+        ui.modules.post_tick(&mut ui.redrawHud);
         let start = Instant::now();
         ui.modules
             .island

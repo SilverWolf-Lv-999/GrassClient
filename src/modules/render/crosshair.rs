@@ -1,4 +1,5 @@
 use crate::common::value::{BooleanValue, NumberValue};
+use crate::modules::events::Listeners;
 use crate::modules::{Category, ModuleBase, ModuleLifecycle};
 use crate::utility::drawing_utility::{Drawing, ink};
 
@@ -42,7 +43,7 @@ impl Crosshair {
         }
     }
 
-    pub fn draw(&self, d: &Drawing, cx: f32, cy: f32, accent: u32) {
+    fn draw(&self, d: &Drawing, cx: f32, cy: f32, accent: u32) {
         let gap = self.gap.get();
         let end = gap + self.length.get();
         let stroke = self.stroke.get();
@@ -66,4 +67,14 @@ impl Crosshair {
     }
 }
 
-impl ModuleLifecycle for Crosshair {}
+impl ModuleLifecycle for Crosshair {
+    fn listeners(&self) -> Listeners {
+        Listeners {
+            hud: Some(|m, e| {
+                m.crosshair
+                    .draw(e.drawing, e.width / 2., e.height / 2., e.accent)
+            }),
+            ..Default::default()
+        }
+    }
+}

@@ -27,6 +27,17 @@ impl InputStyle {
         }
     }
 
+    fn draw(&self, event: &crate::modules::Render2D, draw: impl FnOnce(u32)) {
+        let scale = self.scale.get() / 100.;
+        let base = ((self.opacity.get() * 2.55).round() as u32) << 24 | 0x0c0d10;
+        let canvas = event.drawing.canvas;
+        canvas.save();
+        canvas.translate((18., event.height - 18.));
+        canvas.scale((scale, scale));
+        draw(base);
+        canvas.restore();
+    }
+
     pub fn register(&self, settings: &mut Settings) {
         settings.register("InputScale", "Keyboard and mouse scale", self.scale.clone());
         settings.register("InputOpacity", "Background opacity", self.opacity.clone());

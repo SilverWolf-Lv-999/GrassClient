@@ -1,3 +1,4 @@
+use crate::modules::events::Listeners;
 use crate::modules::{Category, ModuleBase, ModuleLifecycle};
 use crate::utility::{drawing_utility::Drawing, input_utility::poll_keys};
 use skia_safe::Rect;
@@ -17,11 +18,11 @@ impl Mouse {
         }
     }
 
-    pub fn tick(&mut self) -> bool {
+    fn tick(&mut self) -> bool {
         poll_keys(&mut self.buttons, [1, 2])
     }
 
-    pub fn draw(&self, d: &Drawing, base: u32, accent: u32) {
+    fn draw(&self, d: &Drawing, base: u32, accent: u32) {
         for (i, label) in ["LMB", "RMB"].into_iter().enumerate() {
             d.key(
                 label,
@@ -34,4 +35,18 @@ impl Mouse {
     }
 }
 
-impl ModuleLifecycle for Mouse {}
+impl ModuleLifecycle for Mouse {
+    fn listeners(&self) -> Listeners {
+        Listeners {
+            tick: Some(|m, e| {
+                *e.redraw |= m.mouse.tick();
+                16
+            }),
+            hud: Some(|m, e| {
+                m.input
+                    .draw(e, |base| m.mouse.draw(e.drawing, base, e.accent))
+            }),
+            ..Default::default()
+        }
+    }
+}

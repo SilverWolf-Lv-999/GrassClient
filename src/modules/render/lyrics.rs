@@ -1,4 +1,8 @@
 use crate::modules::{Category, ModuleBase, ModuleLifecycle};
+use crate::modules::{
+    Module, ModulesManager,
+    events::{ClientTick, Listeners},
+};
 mod catalog;
 mod lines;
 mod media;
@@ -73,7 +77,24 @@ impl Lyrics {
         }
     }
 
-    pub fn set_tracking(&mut self, enabled: bool) {
+    pub(super) fn sync_tracking(modules: &mut ModulesManager) {
+        let active = modules.lyrics.is_enabled() || modules.island.is_enabled();
+        modules.lyrics.set_tracking(active);
+        modules
+            .events
+            .set_tick(Module::Lyrics, active.then_some(Self::on_tick));
+    }
+
+    fn on_tick(modules: &mut ModulesManager, event: &mut ClientTick) -> u32 {
+        let mut changed = false;
+        let island = modules.island.is_enabled();
+        let wait = modules.lyrics.tick(&mut changed, island);
+        *event.redraw |= changed && modules.lyrics.is_enabled();
+        modules.island.dirty |= changed && island;
+        wait
+    }
+
+    fn set_tracking(&mut self, enabled: bool) {
         if enabled == self.shared.is_some() {
             return;
         }
@@ -88,7 +109,7 @@ impl Lyrics {
         });
     }
 
-    pub fn tick(&mut self, redraw: &mut bool, island: bool) -> u32 {
+    fn tick(&mut self, redraw: &mut bool, island: bool) -> u32 {
         let Some(shared) = &self.shared else {
             return u32::MAX;
         };
@@ -144,7 +165,7 @@ impl Lyrics {
         })
     }
 
-    pub fn draw(&self, d: &Drawing, width: f32, height: f32) {
+    fn draw(&self, d: &Drawing, width: f32, height: f32) {
         let color = self.color.get();
         let opacity = (color >> 24) as f32 / 255.;
         if opacity == 0. {
@@ -272,4 +293,12 @@ impl Lyrics {
     }
 }
 
-impl ModuleLifecycle for Lyrics {}
+impl ModuleLifecycle for Lyrics {
+    fn listeners(&self) -> Listeners {
+        Listeners {
+            state_changed: Some(Self::sync_tracking),
+            hud: Some(|m, e| m.lyrics.draw(e.drawing, e.width, e.height)),
+            ..Default::default()
+        }
+    }
+}

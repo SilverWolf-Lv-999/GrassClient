@@ -48,19 +48,19 @@ fn disabled_dynamic_modules_do_not_poll() {
     let mut redraw = false;
     modules.toggle(Module::Notifcation);
     modules.watermark.mode.set("icon");
-    assert_eq!(modules.tick(&mut redraw), u32::MAX);
+    assert_eq!(modules.post_tick(&mut redraw), u32::MAX);
     modules.watermark.mode.set("text");
     modules.watermark.clock.set(false);
-    assert_eq!(modules.tick(&mut redraw), u32::MAX);
+    assert_eq!(modules.post_tick(&mut redraw), u32::MAX);
     modules.watermark.clock.set(true);
     modules.toggle(Module::Watermark);
-    assert_eq!(modules.tick(&mut redraw), u32::MAX);
+    assert_eq!(modules.post_tick(&mut redraw), u32::MAX);
     assert!(!redraw);
     for id in [Module::Keystrokes, Module::Mouse] {
         modules.toggle(id);
-        assert_eq!(modules.tick(&mut redraw), 16);
+        assert_eq!(modules.post_tick(&mut redraw), 16);
         modules.toggle(id);
-        assert_eq!(modules.tick(&mut redraw), u32::MAX);
+        assert_eq!(modules.post_tick(&mut redraw), u32::MAX);
     }
 }
 
@@ -125,16 +125,16 @@ fn sound_survives_notifications_being_turned_off() {
     modules.toggle(Module::Crosshair);
     modules.watermark.clock.set(false);
     assert_eq!(modules.pendingSound.take(), Some(false));
-    assert_eq!(modules.tick(&mut redraw), 16);
+    assert_eq!(modules.post_tick(&mut redraw), 16);
     modules.toggle(Module::Notifcation);
-    assert_eq!(modules.tick(&mut redraw), u32::MAX);
+    assert_eq!(modules.post_tick(&mut redraw), u32::MAX);
     modules.toggle(Module::Watermark);
     assert_eq!(modules.pendingSound.take(), Some(false));
     modules.toggle(Module::Watermark);
     assert_eq!(modules.pendingSound.take(), Some(true));
-    assert_eq!(modules.tick(&mut redraw), u32::MAX);
+    assert_eq!(modules.post_tick(&mut redraw), u32::MAX);
     modules.toggle(Module::Notifcation);
-    assert_eq!(modules.tick(&mut redraw), 16);
+    assert_eq!(modules.post_tick(&mut redraw), 16);
 }
 
 #[test]

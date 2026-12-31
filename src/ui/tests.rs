@@ -32,7 +32,7 @@ fn settings_update_module_state_and_hud_independently() {
     assert!(!ui.modules.watermark.seconds.get());
     ui.dirty = false;
     ui.redrawHud = false;
-    ui.modules.tick(&mut ui.redrawHud);
+    ui.modules.post_tick(&mut ui.redrawHud);
     assert!(ui.redrawHud);
     assert!(!ui.dirty);
     ui.redrawHud = false;

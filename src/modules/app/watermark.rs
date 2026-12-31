@@ -1,4 +1,5 @@
 use crate::common::value::{BooleanValue, ModeValue, NumberValue};
+use crate::modules::events::Listeners;
 use crate::modules::{Category, ModuleBase, ModuleLifecycle};
 use crate::utility::drawing_utility::Drawing;
 use skia_safe::{Data, FilterMode, Image, Paint, Rect};
@@ -68,7 +69,7 @@ impl Watermark {
         }
     }
 
-    pub fn tick(&mut self, redraw: &mut bool) -> u32 {
+    fn tick(&mut self, redraw: &mut bool) -> u32 {
         if self.mode.get() != "text" || !self.clock.get() {
             return u32::MAX;
         }
@@ -108,7 +109,7 @@ impl Watermark {
         wait
     }
 
-    pub fn draw(&self, d: &Drawing) {
+    fn draw(&self, d: &Drawing) {
         if self.mode.get() == "icon" {
             let icon = self.icon.get_or_init(|| {
                 Image::from_encoded(Data::new_copy(include_bytes!("../../../assets/grass.ico")))
@@ -134,4 +135,12 @@ impl Watermark {
     }
 }
 
-impl ModuleLifecycle for Watermark {}
+impl ModuleLifecycle for Watermark {
+    fn listeners(&self) -> Listeners {
+        Listeners {
+            tick: Some(|m, e| m.watermark.tick(e.redraw)),
+            hud: Some(|m, e| m.watermark.draw(e.drawing)),
+            ..Default::default()
+        }
+    }
+}

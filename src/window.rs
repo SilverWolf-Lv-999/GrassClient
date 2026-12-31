@@ -348,7 +348,7 @@ pub fn run() -> Result<()> {
                         shown = false;
                     }
                 }
-                let mut wait = ui.modules.tick(&mut ui.redrawHud);
+                let mut wait = ui.modules.post_tick(&mut ui.redrawHud);
                 island.update(&mut ui, &mut graphics, &fonts, w, scale)?;
                 if ui.binding || ui.modules.has_binds() {
                     wait = wait.min(16);

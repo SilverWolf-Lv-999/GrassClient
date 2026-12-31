@@ -39,6 +39,10 @@ impl ModuleBase {
 }
 
 pub(super) trait ModuleLifecycle: AsRef<ModuleBase> + AsMut<ModuleBase> {
+    fn listeners(&self) -> super::events::Listeners {
+        Default::default()
+    }
+
     fn is_enabled(&self) -> bool {
         self.as_ref().is_enabled()
     }
