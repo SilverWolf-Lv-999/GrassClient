@@ -1,12 +1,22 @@
+use crate::modules::{Category, ModuleBase, ModuleLifecycle};
 use crate::utility::{drawing_utility::Drawing, input_utility::poll_keys};
 use skia_safe::Rect;
 
-#[derive(Default)]
 pub struct Keystrokes {
+    pub(in crate::modules) base: ModuleBase,
     keys: [bool; 4],
 }
 
 impl Keystrokes {
+    pub fn new(input: &super::InputStyle) -> Self {
+        let mut base = ModuleBase::new("Keystrokes", Category::Render, false, None);
+        input.register(&mut base.settings);
+        Self {
+            base,
+            keys: Default::default(),
+        }
+    }
+
     pub fn tick(&mut self) -> bool {
         poll_keys(&mut self.keys, [87, 65, 83, 68])
     }
@@ -29,3 +39,5 @@ impl Keystrokes {
         }
     }
 }
+
+impl ModuleLifecycle for Keystrokes {}

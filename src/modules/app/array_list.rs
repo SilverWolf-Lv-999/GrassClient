@@ -1,3 +1,4 @@
+use crate::modules::{Category, ModuleBase, ModuleLifecycle};
 use crate::{
     modules::{Module, ModulesManager},
     utility::drawing_utility::Drawing,
@@ -5,12 +6,20 @@ use crate::{
 use skia_safe::Rect;
 use std::cell::OnceCell;
 
-#[derive(Default)]
 pub struct ArrayList {
+    pub(in crate::modules) base: ModuleBase,
     rows: OnceCell<Vec<(Module, f32)>>,
 }
 
 impl ArrayList {
+    pub fn new() -> Self {
+        let base = ModuleBase::new("ArrayList", Category::App, true, None);
+        Self {
+            base,
+            rows: Default::default(),
+        }
+    }
+
     pub fn draw(&self, d: &Drawing, modules: &ModulesManager, width: f32, accent: u32) {
         let rows = self.rows.get_or_init(|| {
             let mut rows: Vec<_> = Module::ALL
@@ -24,7 +33,7 @@ impl ArrayList {
         let mut y = 18.;
         for &(id, w) in rows {
             let module = &modules[id];
-            if !module.enabled {
+            if !module.is_enabled() {
                 continue;
             }
             d.round(
@@ -37,3 +46,5 @@ impl ArrayList {
         }
     }
 }
+
+impl ModuleLifecycle for ArrayList {}

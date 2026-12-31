@@ -1,3 +1,4 @@
+use crate::modules::{Category, ModuleBase, ModuleLifecycle};
 mod catalog;
 mod lines;
 mod media;
@@ -5,7 +6,7 @@ mod source;
 #[cfg(test)]
 mod tests;
 
-use crate::common::value::{BooleanValue, ColorValue, NumberValue, Settings};
+use crate::common::value::{BooleanValue, ColorValue, NumberValue};
 use crate::utility::drawing_utility::{Drawing, ink};
 use skia_safe::{BlurStyle, MaskFilter, TextBlob};
 use source::Track;
@@ -16,6 +17,7 @@ use std::{
 };
 
 pub struct Lyrics {
+    pub(in crate::modules) base: ModuleBase,
     pub color: ColorValue,
     pub size: NumberValue,
     pub offset: NumberValue,
@@ -43,7 +45,9 @@ pub(super) struct CurrentLine<'a> {
 }
 
 impl Lyrics {
-    pub fn new(settings: &mut Settings) -> Self {
+    pub fn new() -> Self {
+        let mut base = ModuleBase::new("Lyrics", Category::Render, false, None);
+        let settings = &mut base.settings;
         Self {
             color: settings.register("LyricsColor", "Color", ColorValue::new(0xfff1f7ff)),
             size: settings.register(
@@ -65,10 +69,11 @@ impl Lyrics {
             shared: None,
             track: None,
             layout: RefCell::default(),
+            base,
         }
     }
 
-    pub fn set_enabled(&mut self, enabled: bool) {
+    pub fn set_tracking(&mut self, enabled: bool) {
         if enabled == self.shared.is_some() {
             return;
         }
@@ -266,3 +271,5 @@ impl Lyrics {
         canvas.restore();
     }
 }
+
+impl ModuleLifecycle for Lyrics {}

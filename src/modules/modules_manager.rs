@@ -1,85 +1,78 @@
 use super::{
-    Category, Module, ModuleEvent, ModuleInfo,
+    Category, ModuleBase, ModuleEvent, ModuleLifecycle,
     app::{ArrayList, Watermark},
     misc::ClickGui,
     render::{Crosshair, DynamicIsLand, InputStyle, Keystrokes, Lyrics, Mouse, Notifcation},
 };
-use crate::common::value::{BindValue, Settings};
 use crate::utility::drawing_utility::Drawing;
 use std::ops::Index;
-use windows::Win32::UI::Input::KeyboardAndMouse::VK_INSERT;
 
-#[allow(non_snake_case)]
-pub struct ModulesManager {
-    pub(super) bound: Vec<Module>,
-    arrayList: ArrayList,
-    pub(super) entries: [ModuleInfo; Module::ALL.len()],
-    pub crosshair: Crosshair,
-    pub watermark: Watermark,
-    pub input: InputStyle,
-    keystrokes: Keystrokes,
-    mouse: Mouse,
-    pub lyrics: Lyrics,
-    pub island: DynamicIsLand,
-    pub notifcation: Notifcation,
-    pub pendingSound: Option<bool>,
-}
+macro_rules! register_modules {
+    ($input:ident; $($field:ident: $ty:ident($($args:expr),*)),+ $(,)?) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum Module { $($ty),+ }
 
-impl Default for ModulesManager {
-    fn default() -> Self {
-        let mut entries = Module::ALL.map(|id| {
-            let (category, name, enabled) = match id {
-                Module::Watermark => (Category::App, "Watermark", true),
-                Module::ArrayList => (Category::App, "ArrayList", true),
-                Module::Crosshair => (Category::Render, "Crosshair", true),
-                Module::Keystrokes => (Category::Render, "Keystrokes", false),
-                Module::Mouse => (Category::Render, "Mouse", false),
-                Module::ClickGui => (Category::Misc, "ClickGui", false),
-                Module::Lyrics => (Category::Render, "Lyrics", false),
-                Module::Notifcation => (Category::Render, "Notifcation", true),
-                Module::DynamicIsLand => (Category::Render, "DynamicIsLand", false),
-            };
-            let mut settings = Settings::default();
-            ModuleInfo {
-                name,
-                category,
-                enabled,
-                bind: settings.register(
-                    name,
-                    "Bind",
-                    BindValue::new((id == Module::ClickGui).then_some(VK_INSERT.0)),
-                ),
-                settings,
-                down: false,
+        impl Module {
+            pub const ALL: [Self; [$(stringify!($ty)),+].len()] = [$(Self::$ty),+];
+        }
+
+        #[allow(non_snake_case)]
+        pub struct ModulesManager {
+            $(pub $field: $ty,)+
+            pub input: InputStyle,
+            pub(super) bound: Vec<Module>,
+            pub pendingSound: Option<bool>,
+        }
+
+        impl Default for ModulesManager {
+            fn default() -> Self {
+                let $input = InputStyle::new();
+                let mut manager = Self {
+                    $($field: $ty::new($($args),*),)+
+                    input: $input,
+                    bound: Vec::new(),
+                    pendingSound: None,
+                };
+                manager.bound = Module::ALL.into_iter().filter(|&id| manager[id].bind.get().is_some()).collect();
+                manager
             }
-        });
-        let input = InputStyle::new();
-        for id in [Module::Keystrokes, Module::Mouse] {
-            input.register(&mut entries[id as usize].settings)
         }
-        Self {
-            crosshair: Crosshair::new(&mut entries[Module::Crosshair as usize].settings),
-            watermark: Watermark::new(&mut entries[Module::Watermark as usize].settings),
-            lyrics: Lyrics::new(&mut entries[Module::Lyrics as usize].settings),
-            island: DynamicIsLand::default(),
-            input,
-            entries,
-            bound: vec![Module::ClickGui],
-            arrayList: ArrayList::default(),
-            keystrokes: Keystrokes::default(),
-            mouse: Mouse::default(),
-            notifcation: Notifcation::default(),
-            pendingSound: None,
+
+        $(
+            impl AsRef<ModuleBase> for $ty {
+                fn as_ref(&self) -> &ModuleBase { &self.base }
+            }
+            impl AsMut<ModuleBase> for $ty {
+                fn as_mut(&mut self) -> &mut ModuleBase { &mut self.base }
+            }
+        )+
+
+        impl Index<Module> for ModulesManager {
+            type Output = ModuleBase;
+            fn index(&self, id: Module) -> &ModuleBase {
+                match id { $(Module::$ty => self.$field.as_ref()),+ }
+            }
         }
-    }
+
+        impl ModulesManager {
+            fn module_mut(&mut self, id: Module) -> &mut dyn ModuleLifecycle {
+                match id { $(Module::$ty => &mut self.$field),+ }
+            }
+        }
+    };
 }
 
-impl Index<Module> for ModulesManager {
-    type Output = ModuleInfo;
-
-    fn index(&self, id: Module) -> &ModuleInfo {
-        &self.entries[id as usize]
-    }
+register_modules! {
+    input;
+    watermark: Watermark(),
+    arrayList: ArrayList(),
+    crosshair: Crosshair(),
+    keystrokes: Keystrokes(&input),
+    mouse: Mouse(&input),
+    clickGui: ClickGui(),
+    notifcation: Notifcation(),
+    lyrics: Lyrics(),
+    island: DynamicIsLand(),
 }
 
 impl ModulesManager {
@@ -97,50 +90,41 @@ impl ModulesManager {
     }
 
     pub fn toggle(&mut self, id: Module) -> ModuleEvent {
-        let entry = &mut self.entries[id as usize];
-        entry.enabled ^= true;
-        let enabled = entry.enabled;
-        let event = match id {
-            Module::ClickGui => ClickGui::on_enable(&mut entry.enabled),
-            Module::Lyrics | Module::DynamicIsLand => {
-                self.lyrics.set_enabled(
-                    self[Module::Lyrics].enabled || self[Module::DynamicIsLand].enabled,
-                );
-                if !self[Module::DynamicIsLand].enabled {
-                    self.island = DynamicIsLand::default();
-                }
-                ModuleEvent::RedrawHud
-            }
-            _ => ModuleEvent::RedrawHud,
-        };
+        self.set_enabled(id, !self[id].is_enabled()).unwrap()
+    }
+
+    pub fn set_enabled(&mut self, id: Module, enabled: bool) -> Option<ModuleEvent> {
+        let event = self.module_mut(id).set_enabled(enabled)?;
+        if matches!(id, Module::Lyrics | Module::DynamicIsLand) {
+            self.lyrics
+                .set_tracking(self.lyrics.is_enabled() || self.island.is_enabled());
+        }
         self.feedback(id, enabled);
-        event
+        Some(event)
     }
 
     pub fn feedback(&mut self, id: Module, enabled: bool) {
         self.pendingSound = Some(enabled);
-        if self[Module::Notifcation].enabled {
+        if self.notifcation.is_enabled() {
             self.notifcation.push(self[id].name, enabled);
-        } else if id == Module::Notifcation {
-            self.notifcation.clear();
         }
     }
 
     pub fn tick(&mut self, redraw: &mut bool) -> u32 {
         let mut wait = u32::MAX;
-        if self[Module::Watermark].enabled {
+        if self.watermark.is_enabled() {
             wait = self.watermark.tick(redraw);
         }
-        if self[Module::Keystrokes].enabled {
+        if self.keystrokes.is_enabled() {
             *redraw |= self.keystrokes.tick();
             wait = wait.min(16);
         }
-        if self[Module::Mouse].enabled {
+        if self.mouse.is_enabled() {
             *redraw |= self.mouse.tick();
             wait = wait.min(16);
         }
-        let island = self[Module::DynamicIsLand].enabled;
-        let lyrics = self[Module::Lyrics].enabled;
+        let island = self.island.is_enabled();
+        let lyrics = self.lyrics.is_enabled();
         if lyrics || island {
             let mut changed = false;
             wait = wait.min(self.lyrics.tick(&mut changed, island));
@@ -156,17 +140,17 @@ impl ModulesManager {
     }
 
     pub fn draw(&self, d: &Drawing, width: f32, height: f32, accent: u32) {
-        if self[Module::Watermark].enabled {
+        if self.watermark.is_enabled() {
             self.watermark.draw(d);
         }
-        if self[Module::ArrayList].enabled {
+        if self.arrayList.is_enabled() {
             self.arrayList.draw(d, self, width, accent);
         }
-        if self[Module::Crosshair].enabled {
+        if self.crosshair.is_enabled() {
             self.crosshair.draw(d, width / 2., height / 2., accent);
         }
-        let keyboard = self[Module::Keystrokes].enabled;
-        let mouse = self[Module::Mouse].enabled;
+        let keyboard = self.keystrokes.is_enabled();
+        let mouse = self.mouse.is_enabled();
         if keyboard || mouse {
             let scale = self.input.scale.get() / 100.;
             let base = ((self.input.opacity.get() * 2.55).round() as u32) << 24 | 0x0c0d10;
@@ -181,10 +165,10 @@ impl ModulesManager {
             }
             d.canvas.restore();
         }
-        if self[Module::Lyrics].enabled {
+        if self.lyrics.is_enabled() {
             self.lyrics.draw(d, width, height);
         }
-        if self[Module::Notifcation].enabled {
+        if self.notifcation.is_enabled() {
             self.notifcation.draw(d, width, height);
         }
     }

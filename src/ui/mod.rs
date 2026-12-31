@@ -107,7 +107,7 @@ const ACCENTS: [u32; 6] = [
 impl Default for Ui {
     fn default() -> Self {
         let modules = ModulesManager::default();
-        let transitions = Module::ALL.map(|id| modules[id].enabled as u8 as f32);
+        let transitions = Module::ALL.map(|id| modules[id].is_enabled() as u8 as f32);
         let mut ui = Self {
             visible: false,
             preferences: Preferences::default(),

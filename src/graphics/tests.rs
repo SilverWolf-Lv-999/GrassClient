@@ -36,7 +36,7 @@ fn gpu_layers_and_input() -> Result<()> {
         };
         if ui.visible {
             ui.gui(&draw);
-        } else if ui.modules[Module::DynamicIsLand].enabled {
+        } else if ui.modules[Module::DynamicIsLand].is_enabled() {
             let (face, transform) = ui.modules.island.frame(920.);
             canvas.concat(&transform);
             ui.island(&draw, face);
@@ -48,7 +48,7 @@ fn gpu_layers_and_input() -> Result<()> {
         assert_eq!(pixels[3], 0);
         let alpha = |x: usize, y: usize| pixels[4 * (y * 1380 + x) + 3];
         if !ui.visible
-            && ui.modules[Module::DynamicIsLand].enabled
+            && ui.modules[Module::DynamicIsLand].is_enabled()
             && ui.modules.island.frame(920.).1.is_identity()
         {
             assert_eq!(alpha(690, 72), 255);
@@ -65,15 +65,15 @@ fn gpu_layers_and_input() -> Result<()> {
             assert_eq!(alpha(760, 767), alpha(760, 200));
         }
         if !ui.visible
-            && ui.modules[Module::Notifcation].enabled
-            && ui.modules[Module::ArrayList].enabled
+            && ui.modules[Module::Notifcation].is_enabled()
+            && ui.modules[Module::ArrayList].is_enabled()
         {
             assert!(pixels[4 * (850 * 1380 + 1200) + 3] > 100);
         }
-        if !ui.visible && ui.modules[Module::ArrayList].enabled {
+        if !ui.visible && ui.modules[Module::ArrayList].is_enabled() {
             let count = Module::ALL
                 .into_iter()
-                .filter(|&id| id != Module::ArrayList && ui.modules[id].enabled)
+                .filter(|&id| id != Module::ArrayList && ui.modules[id].is_enabled())
                 .count();
             let mut last = usize::MAX;
             for row in 0..count {
@@ -267,7 +267,7 @@ fn gpu_layers_and_input() -> Result<()> {
     ui.modules.toggle(Module::Notifcation);
     assert_eq!(render(&mut ui).1, 0);
     for id in Module::ALL {
-        if ui.modules[id].enabled {
+        if ui.modules[id].is_enabled() {
             ui.activate(Action::Toggle(id));
         }
     }

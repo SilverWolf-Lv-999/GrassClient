@@ -15,26 +15,25 @@ impl ModulesManager {
                 return Err("Key already in use");
             }
         }
-        let info = &mut self.entries[id as usize];
-        if info.bind.get().is_none() && key.is_some() {
+        if self[id].bind.get().is_none() && key.is_some() {
             self.bound.push(id);
         } else if key.is_none() {
             self.bound.retain(|&other| other != id);
         }
-        info.bind.set(key);
-        info.down = key.is_some();
+        self[id].bind.set(key);
+        self[id].down.set(key.is_some());
         Ok(())
     }
 
     pub fn pressed(&mut self, is_down: impl Fn(u16) -> bool) -> Vec<Module> {
         let mut pressed = Vec::new();
         for &id in &self.bound {
-            let info = &mut self.entries[id as usize];
+            let info = &self[id];
             let down = info.bind.get().is_some_and(&is_down);
-            if down && !info.down {
+            if down && !info.down.get() {
                 pressed.push(id);
             }
-            info.down = down;
+            info.down.set(down);
         }
         pressed
     }

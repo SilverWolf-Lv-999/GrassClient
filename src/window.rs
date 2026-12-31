@@ -170,7 +170,7 @@ pub fn run() -> Result<()> {
                     match message.message {
                         WM_QUIT => break 'display,
                         WM_APP if message.hwnd == island.hwnd && wp == WM_CLOSE as usize => {
-                            if ui.modules[Module::DynamicIsLand].enabled {
+                            if ui.modules[Module::DynamicIsLand].is_enabled() {
                                 ui.activate(Action::Toggle(Module::DynamicIsLand));
                             }
                         }

@@ -8,7 +8,7 @@ fn registration_and_global_search() {
         assert_eq!(modules[id].name, format!("{id:?}"));
     }
     assert_eq!(
-        Module::ALL.map(|id| modules[id].enabled),
+        Module::ALL.map(|id| modules[id].is_enabled()),
         [true, true, true, false, false, false, true, false, false]
     );
     for (category, expected) in [
@@ -115,7 +115,7 @@ fn binds_survive_restart_without_resetting_other_settings() {
     std::fs::remove_file(file).unwrap();
     assert_eq!(restored[Module::ClickGui].bind.get(), None);
     assert_eq!(restored[Module::Watermark].bind.get(), Some(VK_INSERT.0));
-    assert!(!restored[Module::Watermark].enabled);
+    assert!(!restored[Module::Watermark].is_enabled());
 }
 
 #[test]
@@ -176,4 +176,40 @@ fn module_values_are_shared_and_scoped() {
     assert_eq!(keyboard.get(), 116.);
     assert_eq!(modules.input.scale.get(), 116.);
     assert!(settings.get("InputScale").is_none());
+}
+
+#[test]
+fn every_module_shares_the_same_enabled_state_api() {
+    let mut modules = ModulesManager::default();
+    for id in Module::ALL {
+        let initial = modules[id].is_enabled();
+        modules.pendingSound = None;
+        assert_eq!(modules.set_enabled(id, initial), None);
+        assert_eq!(modules.pendingSound, None);
+        if id == Module::ClickGui {
+            assert_eq!(modules.toggle(id), ModuleEvent::OpenGui);
+            assert!(!modules[id].is_enabled());
+            continue;
+        }
+        assert_eq!(modules.toggle(id), ModuleEvent::RedrawHud);
+        assert_eq!(modules[id].is_enabled(), !initial);
+        assert_eq!(
+            modules.set_enabled(id, initial),
+            Some(ModuleEvent::RedrawHud)
+        );
+        assert_eq!(modules[id].is_enabled(), initial);
+    }
+}
+
+#[test]
+fn disabling_island_preserves_its_registered_bind() {
+    let mut modules = ModulesManager::default();
+    modules.set_bind(Module::DynamicIsLand, Some(65)).unwrap();
+    modules.toggle(Module::DynamicIsLand);
+    modules.island.hovered = true;
+    modules.toggle(Module::DynamicIsLand);
+    assert!(!modules.island.hovered);
+    assert_eq!(modules[Module::DynamicIsLand].bind.get(), Some(65));
+    modules.pressed(|_| false);
+    assert_eq!(modules.pressed(|key| key == 65), [Module::DynamicIsLand]);
 }

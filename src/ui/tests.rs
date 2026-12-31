@@ -8,12 +8,12 @@ fn click_gui_releases_itself_without_closing_the_window() {
         if module != Module::ClickGui {
             ui.activate(Action::Toggle(module));
         }
-        let before = Module::ALL.map(|id| ui.modules[id].enabled);
+        let before = Module::ALL.map(|id| ui.modules[id].is_enabled());
         for _ in 0..2 {
             ui.activate(Action::Toggle(Module::ClickGui));
             assert!(ui.visible);
-            assert!(!ui.modules[Module::ClickGui].enabled);
-            assert_eq!(Module::ALL.map(|id| ui.modules[id].enabled), before);
+            assert!(!ui.modules[Module::ClickGui].is_enabled());
+            assert_eq!(Module::ALL.map(|id| ui.modules[id].is_enabled()), before);
         }
         ui.activate(Action::Hide);
         assert!(!ui.visible);
@@ -55,11 +55,11 @@ fn capture_rebind_clear_and_cancel() {
     ui.bind_key(VK_F8.0);
     assert!(!ui.binding);
     ui.poll_binds(|key| key == VK_F8.0);
-    assert!(!ui.modules[Module::Mouse].enabled);
+    assert!(!ui.modules[Module::Mouse].is_enabled());
     ui.poll_binds(|_| false);
     for _ in 0..3 {
         ui.poll_binds(|key| key == VK_F8.0);
-        assert!(ui.modules[Module::Mouse].enabled);
+        assert!(ui.modules[Module::Mouse].is_enabled());
     }
     ui.activate(Action::Bind);
     ui.bind_key(VK_ESCAPE.0);
@@ -68,7 +68,7 @@ fn capture_rebind_clear_and_cancel() {
     ui.bind_key(VK_F9.0);
     ui.poll_binds(|_| false);
     ui.poll_binds(|key| key == VK_F8.0);
-    assert!(ui.modules[Module::Mouse].enabled);
+    assert!(ui.modules[Module::Mouse].is_enabled());
     ui.activate(Action::Bind);
     ui.bind_key(VK_DELETE.0);
     assert_eq!(ui.modules[Module::Mouse].bind.get(), None);
@@ -96,7 +96,7 @@ fn search_and_capture_suppress_hotkeys() {
     assert!(!ui.visible);
     ui.poll_binds(|_| false);
     ui.poll_binds(|key| key == VK_INSERT.0);
-    assert!(ui.visible && !ui.modules[Module::ClickGui].enabled);
+    assert!(ui.visible && !ui.modules[Module::ClickGui].is_enabled());
 }
 
 #[test]

@@ -90,7 +90,7 @@ impl IslandWindow {
         width: i32,
         scale: f32,
     ) -> Result<()> {
-        if !ui.modules[Module::DynamicIsLand].enabled {
+        if !ui.modules[Module::DynamicIsLand].is_enabled() {
             ui.redrawHud |= self.frame.is_some();
             self.hide();
             return Ok(());

@@ -137,8 +137,8 @@ impl Lyrics {
 
 #[test]
 fn pause_and_disable_stop_redraw_and_discard_old_track() {
-    let mut lyrics = Lyrics::new(&mut Settings::default());
-    lyrics.set_enabled(true);
+    let mut lyrics = Lyrics::new();
+    lyrics.set_tracking(true);
     lyrics.sample_text(false);
     let mut dirty = false;
     assert_eq!(lyrics.tick(&mut dirty, false), 100);
@@ -149,15 +149,15 @@ fn pause_and_disable_stop_redraw_and_discard_old_track() {
     let track = lyrics.track.as_ref().unwrap();
     assert_eq!(track.time(track.sampled + Duration::from_secs(2)), 2600);
     let old = Arc::downgrade(lyrics.shared.as_ref().unwrap());
-    lyrics.set_enabled(false);
+    lyrics.set_tracking(false);
     assert!(old.upgrade().is_none() && lyrics.track.is_none());
     assert_eq!(lyrics.tick(&mut dirty, false), u32::MAX);
 }
 
 #[test]
 fn island_keeps_the_title_during_gaps_and_uses_the_shared_offset() {
-    let mut lyrics = Lyrics::new(&mut Settings::default());
-    lyrics.set_enabled(true);
+    let mut lyrics = Lyrics::new();
+    lyrics.set_tracking(true);
     lyrics.sample_text(true);
     let mut dirty = false;
     lyrics.tick(&mut dirty, true);

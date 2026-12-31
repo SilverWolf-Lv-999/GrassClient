@@ -1,3 +1,4 @@
+use crate::modules::{Category, ModuleBase, ModuleEvent, ModuleLifecycle};
 mod cover;
 mod spectrum;
 
@@ -20,8 +21,8 @@ struct Caption {
     progress: f32,
 }
 
-#[derive(Default)]
 pub struct DynamicIsLand {
+    pub(in crate::modules) base: ModuleBase,
     pub dirty: bool,
     pub hovered: bool,
     pub pressed: bool,
@@ -35,6 +36,23 @@ pub struct DynamicIsLand {
 }
 
 impl DynamicIsLand {
+    pub fn new() -> Self {
+        let base = ModuleBase::new("DynamicIsLand", Category::Render, false, None);
+        Self {
+            base,
+            dirty: Default::default(),
+            hovered: Default::default(),
+            pressed: Default::default(),
+            title: Default::default(),
+            url: Default::default(),
+            cover: Default::default(),
+            levels: Default::default(),
+            bars: Default::default(),
+            flip: Default::default(),
+            label: Default::default(),
+        }
+    }
+
     pub fn tick(&mut self, lyrics: &Lyrics, now: Instant) -> bool {
         let playing = lyrics.playing();
         let moving = self
@@ -152,5 +170,21 @@ impl DynamicIsLand {
         }
         canvas.draw_text_blob(&label.blob, (x, cy + 5.), &ink(0xfff6f6fa));
         canvas.restore();
+    }
+}
+
+impl ModuleLifecycle for DynamicIsLand {
+    fn on_disable(&mut self) -> ModuleEvent {
+        self.dirty = false;
+        self.hovered = false;
+        self.pressed = false;
+        self.title = None;
+        self.url = None;
+        self.cover = Default::default();
+        self.levels = None;
+        self.bars = Default::default();
+        self.flip = Default::default();
+        self.label.take();
+        ModuleEvent::RedrawHud
     }
 }

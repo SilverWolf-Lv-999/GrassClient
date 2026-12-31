@@ -1,4 +1,5 @@
-use crate::common::value::{BooleanValue, ModeValue, NumberValue, Settings};
+use crate::common::value::{BooleanValue, ModeValue, NumberValue};
+use crate::modules::{Category, ModuleBase, ModuleLifecycle};
 use crate::utility::drawing_utility::Drawing;
 use skia_safe::{Data, FilterMode, Image, Paint, Rect};
 use std::cell::OnceCell;
@@ -6,6 +7,7 @@ use windows::Win32::System::SystemInformation::GetLocalTime;
 
 #[allow(non_snake_case)]
 pub struct Watermark {
+    pub(in crate::modules) base: ModuleBase,
     pub mode: ModeValue,
     pub clock: BooleanValue,
     pub seconds: BooleanValue,
@@ -17,7 +19,9 @@ pub struct Watermark {
 }
 
 impl Watermark {
-    pub fn new(settings: &mut Settings) -> Self {
+    pub fn new() -> Self {
+        let mut base = ModuleBase::new("Watermark", Category::App, true, None);
+        let settings = &mut base.settings;
         let mode = settings.register("WatermarkMode", "Mode", ModeValue::new(&["text", "icon"]));
         let text = {
             let mode = mode.clone();
@@ -60,6 +64,7 @@ impl Watermark {
             icon: OnceCell::new(),
             text: String::new(),
             lastDisplay: None,
+            base,
         }
     }
 
@@ -128,3 +133,5 @@ impl Watermark {
         }
     }
 }
+
+impl ModuleLifecycle for Watermark {}

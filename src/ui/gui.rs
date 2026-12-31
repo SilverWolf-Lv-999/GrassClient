@@ -26,7 +26,7 @@ impl Ui {
         for (value, on) in self
             .transitions
             .iter_mut()
-            .zip(Module::ALL.map(|id| self.modules[id].enabled))
+            .zip(Module::ALL.map(|id| self.modules[id].is_enabled()))
         {
             ease(value, on as u8 as f32);
         }
@@ -319,7 +319,7 @@ impl Ui {
                             } else {
                                 d.text(label, 166., mid, 16., WHITE, 0.);
                             }
-                            (self.transitions[i], info.enabled)
+                            (self.transitions[i], info.is_enabled())
                         }
                         Action::Switch(key) => {
                             let Some(Value::Boolean(value)) = setting else {

@@ -1,8 +1,10 @@
-use crate::common::value::{BooleanValue, NumberValue, Settings};
+use crate::common::value::{BooleanValue, NumberValue};
+use crate::modules::{Category, ModuleBase, ModuleLifecycle};
 use crate::utility::drawing_utility::{Drawing, ink};
 
 #[allow(non_snake_case)]
 pub struct Crosshair {
+    pub(in crate::modules) base: ModuleBase,
     pub centerDot: BooleanValue,
     pub outline: BooleanValue,
     pub length: NumberValue,
@@ -11,7 +13,9 @@ pub struct Crosshair {
 }
 
 impl Crosshair {
-    pub fn new(settings: &mut Settings) -> Self {
+    pub fn new() -> Self {
+        let mut base = ModuleBase::new("Crosshair", Category::Render, true, None);
+        let settings = &mut base.settings;
         Self {
             centerDot: settings.register(
                 "CrosshairCenterDot",
@@ -34,6 +38,7 @@ impl Crosshair {
                 "Line width",
                 NumberValue::new(2., 1.0..=6., 1., " px"),
             ),
+            base,
         }
     }
 
@@ -60,3 +65,5 @@ impl Crosshair {
         }
     }
 }
+
+impl ModuleLifecycle for Crosshair {}

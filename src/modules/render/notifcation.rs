@@ -1,3 +1,4 @@
+use crate::modules::{Category, ModuleBase, ModuleEvent, ModuleLifecycle};
 use crate::utility::drawing_utility::{Drawing, ink};
 use skia_safe::{Point, Rect};
 use std::{
@@ -11,13 +12,22 @@ struct Notice {
     created: Instant,
 }
 
-#[derive(Default)]
 pub struct Notifcation {
+    pub(in crate::modules) base: ModuleBase,
     queue: VecDeque<Notice>,
     pub inset: Point,
 }
 
 impl Notifcation {
+    pub fn new() -> Self {
+        let base = ModuleBase::new("Notifcation", Category::Render, true, None);
+        Self {
+            base,
+            queue: Default::default(),
+            inset: Default::default(),
+        }
+    }
+
     const LIFETIME: Duration = Duration::from_millis(3000);
 
     pub fn push(&mut self, name: &'static str, enabled: bool) {
@@ -29,10 +39,6 @@ impl Notifcation {
             enabled,
             created: Instant::now(),
         });
-    }
-
-    pub fn clear(&mut self) {
-        self.queue.clear();
     }
 
     pub fn tick(&mut self, now: Instant, redraw: &mut bool) -> u32 {
@@ -107,7 +113,7 @@ mod tests {
 
     #[test]
     fn bounded_queue_expires_and_clears_the_last_frame() {
-        let mut notices = Notifcation::default();
+        let mut notices = Notifcation::new();
         for n in 0..6 {
             notices.push("Clock", n % 2 == 0);
         }
@@ -129,5 +135,12 @@ mod tests {
             u32::MAX
         );
         assert!(!redraw);
+    }
+}
+
+impl ModuleLifecycle for Notifcation {
+    fn on_disable(&mut self) -> ModuleEvent {
+        self.queue.clear();
+        ModuleEvent::RedrawHud
     }
 }
