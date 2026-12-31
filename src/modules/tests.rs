@@ -84,6 +84,8 @@ fn binds_survive_restart_without_resetting_other_settings() {
     modules.lyrics.offset.set(-750.);
     modules.lyrics.translation.set(true);
     modules.lyrics.glow.set(true);
+    assert!(!modules.island.noti.get());
+    modules.island.noti.set(true);
     modules.set_bind(Module::Lyrics, Some(0x75)).unwrap();
     let prefs = crate::common::config::Preferences::default();
     prefs.keepBackground.set(false);
@@ -103,6 +105,7 @@ fn binds_survive_restart_without_resetting_other_settings() {
     assert_eq!(restored.lyrics.offset.get(), -750.);
     assert!(restored.lyrics.translation.get());
     assert!(restored.lyrics.glow.get());
+    assert!(restored.island.noti.get());
     std::fs::write(
         &file,
         "LyricsColor=FFF7FF\nWatermarkMode=invalid\nClock24Hour=0\n",

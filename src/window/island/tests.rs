@@ -3,6 +3,7 @@ use crate::ui::Action;
 use std::time::{Duration, Instant};
 use windows::Win32::{
     Foundation::{LRESULT, POINT, RECT},
+    Graphics::Gdi::GetWindowRgnBox,
     System::LibraryLoader::GetModuleHandleW,
 };
 
@@ -39,9 +40,16 @@ fn island_handles_input_only_inside_the_visible_capsule() -> Result<()> {
         ui.activate(Action::Toggle(Module::DynamicIsLand));
         island.update(&mut ui, &mut graphics, &fonts, 960, 1.)?;
         assert!(IsWindowVisible(hwnd).as_bool());
-        GetWindowRect(hwnd, &mut bounds)?;
+        let mut stage = RECT::default();
+        GetWindowRect(hwnd, &mut stage)?;
+        GetWindowRgnBox(hwnd, &mut bounds);
         assert_eq!(
-            (bounds.left, bounds.top, bounds.right, bounds.bottom),
+            (
+                stage.left + bounds.left,
+                stage.top + bounds.top,
+                stage.left + bounds.right,
+                stage.top + bounds.bottom
+            ),
             (395, 30, 565, 66)
         );
         let hit = |x, y| WindowFromPoint(POINT { x, y }) == hwnd;
@@ -81,12 +89,46 @@ fn island_handles_input_only_inside_the_visible_capsule() -> Result<()> {
             .tick(&ui.modules.lyrics, start + Duration::from_millis(500));
         island.update(&mut ui, &mut graphics, &fonts, 960, 1.)?;
         assert!(!hit(330, 53) && hit(480, 48));
+        ui.modules.island.sample_notifications(3);
+        let start = Instant::now() + Duration::from_secs(1);
+        ui.modules.island.tick(&ui.modules.lyrics, start);
+        for ms in [40, 100, 180, 190, 200, 270, 360] {
+            ui.modules
+                .island
+                .tick(&ui.modules.lyrics, start + Duration::from_millis(ms));
+            island.update(&mut ui, &mut graphics, &fonts, 960, 1.)?;
+            GetWindowRect(hwnd, &mut bounds)?;
+            assert_eq!(bounds, stage);
+            assert!(hit(400, 48) && hit(560, 48));
+            assert!(!hit(480, 20) && !hit(250, 50));
+        }
+        ui.modules
+            .island
+            .tick(&ui.modules.lyrics, start + Duration::from_millis(400));
+        island.update(&mut ui, &mut graphics, &fonts, 960, 1.)?;
+        assert!(hit(480, 134) && hit(270, 85));
+        assert!(!hit(260, 134) && !hit(480, 140));
+        assert!(island.banner.is_some());
+        let frame = island.frame;
+        ui.redrawHud = false;
+        ui.modules.island.scroll(-120);
+        for ms in [500, 540, 580, 630, 700, 800] {
+            ui.modules
+                .island
+                .tick(&ui.modules.lyrics, start + Duration::from_millis(ms));
+            assert_eq!(ui.modules.island.dirty, ms != 500);
+            island.update(&mut ui, &mut graphics, &fonts, 960, 1.)?;
+            assert_eq!(island.frame, frame);
+            assert!(!ui.redrawHud);
+            assert!(hit(290, 43) && hit(480, 134));
+        }
         ui.activate(Action::Toggle(Module::DynamicIsLand));
         island.update(&mut ui, &mut graphics, &fonts, 960, 1.)?;
+        assert!(island.banner.is_none() && ui.modules.island.noti.get());
         assert!(!IsWindowVisible(hwnd).as_bool());
         ui.activate(Action::Toggle(Module::DynamicIsLand));
         island.update(&mut ui, &mut graphics, &fonts, 1440, 1.5)?;
-        GetWindowRect(hwnd, &mut bounds)?;
+        GetWindowRgnBox(hwnd, &mut bounds);
         assert_eq!(
             (
                 bounds.top,

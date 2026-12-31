@@ -20,6 +20,42 @@ pub struct Fonts {
 }
 
 impl Fonts {
+    pub fn fit_line<'a>(
+        &self,
+        text: &'a str,
+        size: f32,
+        width: f32,
+        ellipsis: bool,
+    ) -> (Option<skia_safe::TextBlob>, &'a str) {
+        let mut high = text.char_indices().nth(160).map_or(text.len(), |(i, _)| i);
+        if high == text.len()
+            && let Some((blob, length)) = self.text_blob(text, size)
+            && length <= width
+        {
+            return (Some(blob), "");
+        }
+        let available = if ellipsis { width - size } else { width };
+        let mut low = 0;
+        while low < high {
+            let mid = text.ceil_char_boundary((low + high).div_ceil(2));
+            if self
+                .text_blob(&text[..mid], size)
+                .is_some_and(|(_, w)| w <= available)
+            {
+                low = mid;
+            } else {
+                high = text.floor_char_boundary(mid - 1);
+            }
+        }
+        let (line, rest) = text.split_at(low);
+        let blob = if ellipsis && !rest.is_empty() {
+            self.text_blob(&format!("{}…", line.trim_end()), size)
+        } else {
+            self.text_blob(line, size)
+        };
+        (blob.map(|(blob, _)| blob), rest.trim_start())
+    }
+
     pub fn text_blob(&self, text: &str, size: f32) -> Option<(skia_safe::TextBlob, f32)> {
         let mut builder = skia_safe::TextBlobBuilder::new();
         let mut width = 0.;

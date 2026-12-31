@@ -90,7 +90,7 @@ impl Lyrics {
         let island = modules.island.is_enabled();
         let wait = modules.lyrics.tick(&mut changed, island);
         *event.redraw |= changed && modules.lyrics.is_enabled();
-        modules.island.dirty |= changed && island;
+        modules.island.dirty |= changed && island && !modules.island.showing_notifications();
         wait
     }
 

@@ -244,6 +244,9 @@ pub fn run() -> Result<()> {
                                 ui.activate(Action::Input(c));
                             }
                         }
+                        WM_MOUSEWHEEL if message.hwnd == island.hwnd => {
+                            ui.modules.island.scroll((wp >> 16) as i16);
+                        }
                         WM_MOUSEMOVE | WM_MOUSELEAVE | WM_LBUTTONDOWN | WM_LBUTTONUP
                         | WM_RBUTTONDOWN | WM_RBUTTONUP
                             if message.hwnd == island.hwnd =>

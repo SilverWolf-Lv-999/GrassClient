@@ -8,18 +8,23 @@ use anyhow::{Result, ensure};
 use skia_safe::{BlurStyle, Canvas, MaskFilter, Matrix, Rect};
 use std::f32::consts::PI;
 use windows::core::{PCWSTR, w};
+mod banner;
 #[cfg(test)]
 mod tests;
 use windows::Win32::{
     Foundation::{HINSTANCE, HWND, POINT},
-    Graphics::Gdi::{CreatePolygonRgn, CreateRoundRectRgn, DeleteObject, SetWindowRgn, WINDING},
+    Graphics::Gdi::{
+        CombineRgn, CreatePolygonRgn, CreateRoundRectRgn, DeleteObject, RGN_OR, SetWindowRgn,
+        WINDING,
+    },
     UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
 
 pub(super) struct IslandWindow {
     pub hwnd: HWND,
     layer: Option<Layer>,
-    frame: Option<(Rect, Matrix)>,
+    frame: Option<(Rect, Matrix, f32)>,
+    banner: Option<banner::Hook>,
 }
 
 impl IslandWindow {
@@ -44,10 +49,12 @@ impl IslandWindow {
             hwnd,
             layer: None,
             frame: None,
+            banner: None,
         })
     }
 
     pub fn hide(&mut self) {
+        self.banner = None;
         if self.frame.take().is_some() {
             unsafe {
                 let _ = ShowWindow(self.hwnd, SW_HIDE);
@@ -95,25 +102,25 @@ impl IslandWindow {
             self.hide();
             return Ok(());
         }
-        let (face, transform) = ui.modules.island.frame(width as f32 / scale);
-        let changed = self.frame != Some((face, transform));
+        if ui.modules.island.listening() != self.banner.is_some() {
+            self.banner = ui.modules.island.listening().then(banner::Hook::install);
+        }
+        let island = &ui.modules.island;
+        let (face, transform) = island.frame(width as f32 / scale);
+        let depth = island.depth();
+        let bottom = island.layer(face, depth).0.bottom;
+        let changed = self.frame != Some((face, transform, bottom));
         if !changed && !ui.modules.island.dirty {
             return Ok(());
         }
-        let flat = transform.is_identity();
-        let stage = Rect::from_xywh(face.center_x() - 240., 8., 480., 84.);
-        let bounds = if flat { face } else { stage };
-        let w = (bounds.width() * scale).round() as i32;
-        let h = (bounds.height() * scale).round() as i32;
+        let stage = Rect::from_xywh(face.center_x() - 330., 0., 660., 174.);
+        let w = (stage.width() * scale).ceil() as i32;
+        let h = (stage.height() * scale).ceil() as i32;
         if self.layer.is_none() {
-            self.layer = Some(graphics.layer(
-                self.hwnd,
-                (stage.width() * scale).ceil() as i32,
-                (stage.height() * scale).ceil() as i32,
-            )?);
+            self.layer = Some(graphics.layer(self.hwnd, w, h)?);
         }
         graphics.draw(self.layer.as_mut().unwrap(), scale, |canvas| {
-            canvas.translate((-bounds.left, -bounds.top));
+            canvas.translate((-stage.left, -stage.top));
             canvas.concat(&transform);
             ui.island(&Drawing { canvas, fonts }, face);
         })?;
@@ -122,45 +129,64 @@ impl IslandWindow {
         }
         if changed {
             unsafe {
-                if flat
-                    || self
-                        .frame
-                        .is_none_or(|(_, previous)| previous.is_identity())
-                {
+                if self.frame.is_none() {
                     SetWindowPos(
                         self.hwnd,
                         Some(HWND_TOPMOST),
                         (width - w) / 2,
-                        (bounds.top * scale).round() as i32,
+                        0,
                         w,
                         h,
                         SWP_NOACTIVATE,
                     )?;
                 }
-                let region = if flat {
-                    CreateRoundRectRgn(0, 0, w + 1, h + 1, h, h)
-                } else {
-                    let radius = face.height() * 0.5;
-                    let points: [POINT; 50] = std::array::from_fn(|i| {
-                        let right = i < 25;
-                        let center = if right {
-                            face.right - radius
+                let outline = |index| {
+                    let (rect, radius) = island.layer(face, index);
+                    let x = |v: f32| ((v - stage.left) * scale).round() as i32;
+                    let y = |v: f32| ((v - stage.top) * scale).round() as i32;
+                    if transform.is_translate() {
+                        let rect = transform.map_rect(rect).0;
+                        let diameter = (radius * scale * 2.).round() as i32;
+                        return CreateRoundRectRgn(
+                            x(rect.left),
+                            y(rect.top),
+                            x(rect.right) + 1,
+                            y(rect.bottom) + 1,
+                            diameter,
+                            diameter,
+                        );
+                    }
+                    let points: [POINT; 52] = std::array::from_fn(|i| {
+                        let corner = i / 13;
+                        let cx = if corner == 0 || corner == 3 {
+                            rect.right - radius
                         } else {
-                            face.left + radius
+                            rect.left + radius
                         };
-                        let angle =
-                            (i % 25) as f32 * PI / 24. + if right { -PI * 0.5 } else { PI * 0.5 };
+                        let cy = if corner < 2 {
+                            rect.bottom - radius
+                        } else {
+                            rect.top + radius
+                        };
+                        let angle = (corner as f32 + (i % 13) as f32 / 12.) * PI * 0.5;
                         let (sin, cos) = angle.sin_cos();
-                        let point = transform
-                            .map_point((center + radius * cos, face.center_y() + radius * sin));
+                        let point = transform.map_point((cx + radius * cos, cy + radius * sin));
                         POINT {
-                            x: ((point.x - bounds.left) * scale).round() as i32,
-                            y: ((point.y - bounds.top) * scale).round() as i32,
+                            x: x(point.x),
+                            y: y(point.y),
                         }
                     });
                     CreatePolygonRgn(&points, WINDING)
                 };
+                let region = outline(0);
                 ensure!(!region.is_invalid(), "Island region creation failed");
+                for i in 1..=depth {
+                    let back = outline(i);
+                    if !back.is_invalid() {
+                        CombineRgn(Some(region), Some(region), Some(back), RGN_OR);
+                        let _ = DeleteObject(back.into());
+                    }
+                }
                 if SetWindowRgn(self.hwnd, Some(region), true) == 0 {
                     let _ = DeleteObject(region.into());
                     anyhow::bail!("Island window region update failed");
@@ -170,15 +196,16 @@ impl IslandWindow {
                 }
             }
             ui.redrawHud = true;
-            self.frame = Some((face, transform));
+            self.frame = Some((face, transform, bottom));
         }
         ui.modules.island.dirty = false;
         Ok(())
     }
 
     pub fn shadow(&self, canvas: &Canvas) {
-        if let Some((bounds, transform)) = self.frame {
-            let radius = bounds.height() * 0.5;
+        if let Some((mut bounds, transform, bottom)) = self.frame {
+            let radius = (bounds.height() * 0.5).min(24.);
+            bounds.bottom = bottom;
             let mut shadow = ink(0x58000000);
             shadow.set_mask_filter(MaskFilter::blur(BlurStyle::Normal, 5., true));
             canvas.save();

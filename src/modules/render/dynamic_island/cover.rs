@@ -4,7 +4,9 @@ use std::sync::{Arc, OnceLock};
 use windows::{
     Foundation::Uri,
     Media::Control::GlobalSystemMediaTransportControlsSessionMediaProperties as Properties,
-    Storage::Streams::DataReader, Web::Http::HttpClient, core::HSTRING,
+    Storage::Streams::{DataReader, IRandomAccessStreamReference},
+    Web::Http::HttpClient,
+    core::HSTRING,
 };
 
 fn decode(reader: DataReader, size: u32) -> Option<Image> {
@@ -25,8 +27,8 @@ fn decode(reader: DataReader, size: u32) -> Option<Image> {
     Some(surface.image_snapshot())
 }
 
-fn thumbnail(props: Properties) -> Option<Image> {
-    let stream = props.Thumbnail().ok()?.OpenReadAsync().ok()?.join().ok()?;
+pub(super) fn thumbnail(reference: IRandomAccessStreamReference) -> Option<Image> {
+    let stream = reference.OpenReadAsync().ok()?.join().ok()?;
     let size = u32::try_from(stream.Size().ok()?).ok()?;
     let reader = DataReader::CreateDataReader(&stream.GetInputStreamAt(0).ok()?).ok()?;
     let loaded = reader.LoadAsync(size).ok()?.join().ok()?;
@@ -58,7 +60,10 @@ pub(super) fn load(props: Option<Properties>, url: Option<Arc<str>>) -> Arc<Once
     if !cfg!(test) && (props.is_some() || url.is_some()) {
         let target = Arc::downgrade(&result);
         media_thread("Grass-Cover", move || {
-            let image = props.and_then(thumbnail).or_else(|| album(url.as_deref()?));
+            let image = props
+                .and_then(|p| p.Thumbnail().ok())
+                .and_then(thumbnail)
+                .or_else(|| album(url.as_deref()?));
             if let (Some(target), Some(image)) = (target.upgrade(), image) {
                 let _ = target.set(image);
             }
