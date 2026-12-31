@@ -143,3 +143,65 @@ fn close_respects_background_setting() {
     ui.activate(Action::Close);
     assert!(ui.exitRequested);
 }
+
+#[test]
+fn animated_navigation_and_slider_tracking_settle() {
+    use crate::utility::drawing_utility::{Drawing, Fonts};
+    let mut surface = skia_safe::surfaces::raster_n32_premul((920, 604)).unwrap();
+    let fonts = Fonts::load().unwrap();
+    let mut frame = |ui: &mut Ui| {
+        ui.lastFrame = Instant::now() - std::time::Duration::from_millis(16);
+        let canvas = surface.canvas();
+        canvas.save();
+        ui.gui(&Drawing {
+            canvas,
+            fonts: &fonts,
+        });
+        canvas.restore();
+    };
+    let mut ui = Ui::default();
+    ui.preferences.tiltEnabled.set(false);
+    frame(&mut ui);
+    let start = ui.tabCenter.unwrap();
+    ui.activate(Action::Tab(Page::Profiles));
+    frame(&mut ui);
+    assert!(ui.tabCenter.unwrap() > start);
+    ui.activate(Action::Tab(Page::Theme));
+    frame(&mut ui);
+    assert!(ui.pageProgress > 0. && ui.pageProgress < 1. && ui.dirty);
+    let action = Action::Slider("PanelOpacity");
+    let slider = *ui
+        .controls
+        .regions
+        .iter()
+        .find(|r| r.action == action)
+        .unwrap();
+    let position = |ui: &Ui| ui.controls.states[&action].position.x;
+    let original = position(&ui);
+    ui.held = Some(slider);
+    ui.pointer = slider.bounds.center();
+    ui.activate(action);
+    assert_eq!(ui.preferences.opacity.get(), 80.);
+    frame(&mut ui);
+    let intermediate = position(&ui);
+    assert!(intermediate > 0.5 && intermediate < original);
+    ui.pointer.x = slider.bounds.left + slider.bounds.width() * 0.91;
+    ui.move_slider();
+    assert_eq!(ui.preferences.opacity.get(), 96.);
+    frame(&mut ui);
+    assert!(position(&ui) > intermediate && position(&ui) < 0.91);
+    for _ in 0..16 {
+        frame(&mut ui);
+    }
+    assert!((position(&ui) - 0.91).abs() < 0.0001);
+    ui.held = None;
+    for _ in 0..32 {
+        frame(&mut ui);
+        if !ui.dirty {
+            break;
+        }
+    }
+    assert_eq!(position(&ui), 0.9);
+    assert_eq!(ui.pageProgress, 1.);
+    assert!(!ui.dirty);
+}

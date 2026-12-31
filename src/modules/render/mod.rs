@@ -6,7 +6,7 @@ mod mouse;
 mod notifcation;
 
 pub use crosshair::Crosshair;
-pub(super) use dynamic_island::DynamicIsLand;
+pub(super) use dynamic_island::{DynamicIsLand, spectrum};
 pub(super) use keystrokes::Keystrokes;
 pub use lyrics::Lyrics;
 pub(super) use mouse::Mouse;

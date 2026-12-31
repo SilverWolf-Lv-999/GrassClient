@@ -119,6 +119,14 @@ pub struct Drawing<'a> {
     pub fonts: &'a Fonts,
 }
 
+pub fn blend(from: u32, to: u32, t: f32) -> u32 {
+    let a = from.to_be_bytes();
+    let b = to.to_be_bytes();
+    u32::from_be_bytes(std::array::from_fn(|i| {
+        (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t).round() as u8
+    }))
+}
+
 pub fn ink(color: u32) -> Paint {
     let mut p = Paint::default();
     p.set_anti_alias(true).set_color(Color::from(color));

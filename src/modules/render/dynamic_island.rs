@@ -3,7 +3,7 @@ use crate::modules::{Category, ModuleBase, ModuleEvent, ModuleLifecycle};
 mod cover;
 mod inbox;
 mod notifications;
-mod spectrum;
+pub(in crate::modules) mod spectrum;
 #[cfg(test)]
 mod tests;
 

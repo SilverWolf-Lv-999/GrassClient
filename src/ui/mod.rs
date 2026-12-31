@@ -1,5 +1,6 @@
 mod color_picker;
 mod gui;
+mod motion;
 
 pub use color_picker::ColorPart;
 mod icons;
@@ -14,7 +15,7 @@ use skia_safe::{Contains, Matrix, Point, Rect};
 use std::collections::HashMap;
 use std::time::Instant;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Page {
     Category(Category),
     Theme,
@@ -41,7 +42,7 @@ impl Page {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Action {
     Tab(Page),
     Toggle(Module),
@@ -80,8 +81,11 @@ pub struct Ui {
     pub searching: bool,
     pub query: String,
     filtered: Vec<Module>,
-    regions: Vec<Region>,
+    controls: motion::Controls,
+    pageProgress: f32,
+    tabCenter: Option<f32>,
     pub held: Option<Region>,
+    dragRatio: f32,
     pub pointer: Point,
     pub dirty: bool,
     pub redrawHud: bool,
@@ -115,8 +119,11 @@ impl Default for Ui {
             searching: false,
             query: String::new(),
             filtered: Vec::with_capacity(Module::ALL.len()),
-            regions: Vec::with_capacity(22),
+            controls: motion::Controls::default(),
+            pageProgress: 0.,
+            tabCenter: None,
             held: None,
+            dragRatio: 0.,
             pointer: Point::new(-1., -1.),
             dirty: true,
             redrawHud: true,
@@ -151,7 +158,8 @@ impl Ui {
 
     pub fn hit(&self) -> Option<Region> {
         let p = self.transform.invert()?.map_point(self.pointer);
-        self.regions
+        self.controls
+            .regions
             .iter()
             .rev()
             .find(|region| region.bounds.contains(p))
@@ -162,12 +170,13 @@ impl Ui {
         let Some(Region { bounds, action }) = self.held else {
             return;
         };
+        let point = self.transform.invert().unwrap().map_point(self.pointer);
+        let ratio = ((point.x - bounds.left) / bounds.width()).clamp(0., 1.);
+        self.dragRatio = ratio;
+        self.dirty = true;
         let Some(settings) = self.settings() else {
             return;
         };
-        let point = self.transform.invert().unwrap().map_point(self.pointer);
-        let x = point.x;
-        let ratio = ((x - bounds.left) / bounds.width()).clamp(0., 1.);
         let changed = match action {
             Action::Slider(key) => {
                 let Some(Value::Number(number)) = settings.get(key) else {
@@ -195,15 +204,12 @@ impl Ui {
                     }
                     ColorPart::Alpha => color.set_alpha((ratio * 255.).round() as u8),
                 }
-                let changed = old != color.get();
-                self.dirty = true;
-                changed
+                old != color.get()
             }
             _ => false,
         };
         if changed {
             self.configChanged = true;
-            self.dirty = true;
             self.redrawHud |= self.detail.is_some();
         }
     }
@@ -242,6 +248,10 @@ impl Ui {
     }
 
     pub fn activate(&mut self, action: Action) {
+        let previous = (self.tab, self.detail);
+        if let Some(control) = self.controls.states.get_mut(&action) {
+            control.press = 1.;
+        }
         self.binding = action == Action::Bind && self.detail.is_some();
         self.bindError = None;
         self.searching = matches!(action, Action::Search | Action::Clear | Action::Input(_));
@@ -253,6 +263,9 @@ impl Ui {
             }
             Action::Toggle(module) => match self.modules.toggle(module) {
                 ModuleEvent::OpenGui => {
+                    if !self.visible {
+                        self.pageProgress = 0.;
+                    }
                     self.visible = true;
                     self.transitions[module as usize] = 1.;
                 }
@@ -302,6 +315,12 @@ impl Ui {
             Action::Input(c) if !c.is_control() && self.query.len() < 90 => self.query.push(c),
             Action::Slider(_) | Action::Picker(..) => self.move_slider(),
             _ => {}
+        }
+        if previous != (self.tab, self.detail) {
+            self.pageProgress = 0.;
+            self.controls.states.retain(|action, _| {
+                matches!(action, Action::Tab(_) | Action::Hide | Action::Close)
+            });
         }
         if matches!(action, Action::Tab(_) | Action::Clear | Action::Input(_)) {
             self.filtered.clear();

@@ -1,11 +1,11 @@
-use super::Action;
+use super::{Action, motion::Controls};
 use crate::{
     common::value::ColorValue,
     utility::drawing_utility::{Drawing, ink},
 };
-use skia_safe::{Color4f, HSV, PathBuilder, RRect, Rect, paint};
+use skia_safe::{Color4f, HSV, PathBuilder, Point, RRect, Rect, paint};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ColorPart {
     Palette,
     Hue,
@@ -18,7 +18,7 @@ pub(super) fn draw(
     key: &'static str,
     color: &ColorValue,
     mid: f32,
-    region: &mut impl FnMut(Rect, Action) -> bool,
+    controls: &mut Controls,
 ) {
     let canvas = d.canvas;
     let hsv = color.hsv();
@@ -47,8 +47,8 @@ pub(super) fn draw(
         canvas.draw_path(&path.detach(), &ink(0xffadadb2));
         canvas.restore();
     };
-    let marker = |x: f32, y: f32, hover: bool| {
-        let radius = if hover { 7. } else { 6. };
+    let marker = |x: f32, y: f32, hover: f32| {
+        let radius = 6. + hover;
         let mut ring = ink(0xaa000000);
         ring.set_style(paint::Style::Stroke).set_stroke_width(4.);
         canvas.draw_circle((x, y), radius, &ring);
@@ -69,11 +69,15 @@ pub(super) fn draw(
     let hue = HSV::from((hsv.h, 1., 1.)).to_color(255);
     d.gradient(palette, 10., false, &[0xffffffff.into(), hue.into()]);
     d.gradient(palette, 10., true, &[0u32.into(), 0xff000000.into()]);
-    let hover = region(palette, Action::Picker(key, ColorPart::Palette));
+    let state = controls.track(
+        palette,
+        Action::Picker(key, ColorPart::Palette),
+        Point::new(hsv.s, hsv.v),
+    );
     marker(
-        palette.left + hsv.s * palette.width(),
-        palette.bottom - hsv.v * palette.height(),
-        hover,
+        palette.left + state.position.x * palette.width(),
+        palette.bottom - state.position.y * palette.height(),
+        state.hover + state.press,
     );
 
     for (part, title, readout, y, t) in [
@@ -110,10 +114,15 @@ pub(super) fn draw(
                 .map(Color4f::from),
             );
         }
-        let hover = region(
+        let state = controls.track(
             Rect::from_xywh(bar.left, y - 14., bar.width(), 28.),
             Action::Picker(key, part),
+            Point::new(t, 0.),
         );
-        marker(bar.left + bar.width() * t, y, hover);
+        marker(
+            bar.left + bar.width() * state.position.x,
+            y,
+            state.hover + state.press,
+        );
     }
 }

@@ -9,7 +9,7 @@ use std::ops::Index;
 
 macro_rules! register_modules {
     ($input:ident; $($field:ident: $ty:ident($($args:expr),*)),+ $(,)?) => {
-        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
         pub enum Module { $($ty),+ }
 
         impl Module {

@@ -48,7 +48,10 @@ fn disabled_dynamic_modules_do_not_poll() {
     let mut redraw = false;
     modules.toggle(Module::Notifcation);
     modules.watermark.mode.set("icon");
+    assert_eq!(modules.post_tick(&mut redraw), 50);
+    modules.toggle(Module::Watermark);
     assert_eq!(modules.post_tick(&mut redraw), u32::MAX);
+    modules.toggle(Module::Watermark);
     modules.watermark.mode.set("text");
     modules.watermark.clock.set(false);
     assert_eq!(modules.post_tick(&mut redraw), u32::MAX);

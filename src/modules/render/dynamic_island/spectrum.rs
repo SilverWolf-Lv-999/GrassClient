@@ -111,8 +111,14 @@ fn capture(target: &Weak<Levels>) -> Result<()> {
     }
 }
 
-pub(super) fn start() -> Arc<Levels> {
+pub(in crate::modules) fn start() -> Arc<Levels> {
+    static SHARED: Mutex<Weak<Levels>> = Mutex::new(Weak::new());
+    let mut shared = SHARED.lock().unwrap();
+    if let Some(levels) = shared.upgrade() {
+        return levels;
+    }
     let levels = Arc::new(Mutex::new([0.; 7]));
+    *shared = Arc::downgrade(&levels);
     if !cfg!(test) {
         let target = Arc::downgrade(&levels);
         media_thread("Grass-Spectrum", move || {

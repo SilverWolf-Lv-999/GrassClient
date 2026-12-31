@@ -1,9 +1,9 @@
-use super::{ACCENTS, Action, Page, Region, Ui};
+use super::{ACCENTS, Action, Page, Region, Ui, motion::Controls};
 use crate::common::value::Value;
 use crate::modules::Module;
-use crate::utility::drawing_utility::{Drawing, ink};
+use crate::utility::drawing_utility::{Drawing, blend, ink};
 use crate::utility::input_utility::key_name;
-use skia_safe::{Contains, Matrix, Point, Rect};
+use skia_safe::{Matrix, Point, Rect};
 use std::time::Instant;
 
 const WHITE: u32 = 0xfff5f5f8;
@@ -14,6 +14,7 @@ impl Ui {
         let now = Instant::now();
         let step = 1. - (-18. * (now - self.lastFrame).as_secs_f32().min(0.03)).exp();
         self.lastFrame = now;
+        self.controls.step = step;
         let mut moving = false;
         let mut ease = |current: &mut f32, target: f32| {
             if (target - *current).abs() < 0.003 {
@@ -50,6 +51,7 @@ impl Ui {
                 (self.pointer.y / 302. - 1.).clamp(-1., 1.) * strength,
             );
         }
+        ease(&mut self.pageProgress, 1.);
         self.dirty = moving;
         let Point { x, y } = self.tilt;
         self.transform = Matrix::new_all(
@@ -71,13 +73,11 @@ impl Ui {
     pub fn gui(&mut self, d: &Drawing) {
         self.animate();
         d.canvas.concat(&self.transform);
-        let mouse = self.transform.invert().unwrap().map_point(self.pointer);
-        let mut regions = std::mem::take(&mut self.regions);
-        regions.clear();
-        let mut region = |bounds: Rect, action| {
-            regions.push(Region { bounds, action });
-            bounds.contains(mouse)
-        };
+        let mut controls = std::mem::take(&mut self.controls);
+        controls.mouse = self.transform.invert().unwrap().map_point(self.pointer);
+        controls.held = self.held.map(|region| region.action);
+        controls.regions.clear();
+        controls.moving = false;
         let bg = ((self.preferences.opacity.get() * 2.55).round() as u32) << 24 | 0x0e0e11;
         let glow = self
             .switches
@@ -90,35 +90,48 @@ impl Ui {
         let tint = accent & 0x00ffffff;
         for (i, page) in Page::ALL.into_iter().enumerate() {
             let y = 61. + i as f32 * 75. + if i >= 5 { 14. } else { 0. };
-            let hovered = region(Rect::from_xywh(28., y - 22., 88., 72.), Action::Tab(page));
             let selected = self.tab == page;
-            if selected || hovered {
+            let state = controls.button(
+                Rect::from_xywh(28., y - 22., 88., 72.),
+                Action::Tab(page),
+                selected,
+            );
+            if selected {
+                let center = self.tabCenter.get_or_insert(y);
+                *center += (y - *center) * controls.step;
+                if (y - *center).abs() < 0.1 {
+                    *center = y;
+                } else {
+                    self.dirty = true;
+                }
                 d.round(
-                    Rect::from_xywh(40., y - 17., 64., 34.),
+                    Rect::from_xywh(40., *center - 17., 64., 34.),
                     17.,
-                    if selected {
-                        0x38_000000 | tint
-                    } else {
-                        0x16ffffff
-                    },
+                    0x38000000 | tint,
                 );
             }
-            let color = if selected {
-                accent
-            } else if hovered {
-                WHITE
-            } else {
-                MUTED
-            };
+            d.round(
+                Rect::from_xywh(40., y - 17., 64., 34.),
+                17.,
+                blend(
+                    0x00ffffff,
+                    0x32ffffff,
+                    state.hover * 0.35 + state.press * 0.65,
+                ),
+            );
+            let color = blend(blend(MUTED, WHITE, state.hover), accent, state.position.x);
             d.symbol(&self.icons.pages[i], 72., y, 20., color);
             d.text(page.name(), 72., y + 31., 14., color, 0.5);
         }
         d.line((44., 420.), (100., 420.), 1., 0x26ffffff);
-        region(Rect::from_xywh(148., 29., 730., 68.), Action::Drag);
+        controls.regions.push(Region {
+            bounds: Rect::from_xywh(148., 29., 730., 68.),
+            action: Action::Drag,
+        });
         if let Some(module) = self.detail {
             let back = Rect::from_xywh(155., 43., 40., 40.);
-            let hover = region(back, Action::Back);
-            d.round(back, 16., if hover { 0x33ffffff } else { 0xb0000000 });
+            let state = controls.button(back, Action::Back, false);
+            d.round(back, 16., blend(0xb0000000, 0x33ffffff, state.hover));
             d.icon("\u{e72b}", 175., 63., 18., WHITE);
             d.text(self.modules[module].name, 210., 63., 19., WHITE, 0.);
             d.text(
@@ -135,16 +148,13 @@ impl Ui {
             d.text(self.tab.name(), 321., 63., 17., accent, 0.);
             if !matches!(self.tab, Page::Theme | Page::Profiles) {
                 let search = Rect::from_xywh(515., 44., 246., 38.);
-                let hover = region(search, Action::Search);
+                let state = controls.button(search, Action::Search, self.searching);
                 d.round(
                     search,
                     12.,
-                    if hover || self.searching {
-                        0xe0000000
-                    } else {
-                        0x96000000
-                    },
+                    blend(0x96000000, 0xe0000000, state.hover.max(state.position.x)),
                 );
+                d.round(search, 12., blend(0x00ffffff, 0x20ffffff, state.press));
                 d.icon("\u{e721}", 536., 63., 15., MUTED);
                 if self.query.is_empty() && !self.searching {
                     d.text("Search all modules", 556., 63., 14., 0xff98989e, 0.);
@@ -160,8 +170,12 @@ impl Ui {
                     }
                     d.canvas.restore();
                     if !self.query.is_empty() {
-                        region(Rect::from_xywh(726., 44., 35., 38.), Action::Clear);
-                        d.icon("\u{e711}", 741., 63., 12., WHITE);
+                        let clear = controls.button(
+                            Rect::from_xywh(726., 44., 35., 38.),
+                            Action::Clear,
+                            false,
+                        );
+                        d.icon("\u{e711}", 741., 63., 12. + 2. * clear.hover, WHITE);
                     }
                 }
             }
@@ -171,26 +185,30 @@ impl Ui {
             (852., "\u{e8bb}", Action::Close),
         ] {
             let rect = Rect::from_xywh(x - 18., 45., 36., 36.);
-            if region(rect, action) {
-                d.round(
-                    rect,
-                    12.,
-                    if action == Action::Close {
-                        0xb0d64848
-                    } else {
-                        0x22ffffff
-                    },
-                );
-            }
+            let state = controls.button(rect, action, false);
+            let color = if action == Action::Close {
+                0xb0d64848
+            } else {
+                0x22ffffff
+            };
+            d.round(rect, 12., blend(color & 0xffffff, color, state.hover));
             d.icon(icon, x, 63., 14., MUTED);
         }
         d.line((157., 100.), (873., 100.), 1., 0x13ffffff);
 
-        self.content(d, &mut region);
-        self.regions = regions;
+        if self.pageProgress < 1. {
+            d.canvas
+                .save_layer_alpha_f(Rect::from_xywh(134., 101., 762., 479.), self.pageProgress);
+        }
+        self.content(d, &mut controls);
+        if self.pageProgress < 1. {
+            d.canvas.restore();
+        }
+        self.dirty |= controls.moving;
+        self.controls = controls;
     }
 
-    fn content(&mut self, d: &Drawing, region: &mut impl FnMut(Rect, Action) -> bool) {
+    fn content(&self, d: &Drawing, controls: &mut Controls) {
         let accent = ACCENTS[self.accent];
         let tint = accent & 0x00ffffff;
         let mut rows = Vec::with_capacity(Module::ALL.len());
@@ -224,11 +242,24 @@ impl Ui {
             d.text("Accent color", 165., 131., 16., WHITE, 0.);
             for (i, color) in ACCENTS.into_iter().enumerate() {
                 let x = 632. + i as f32 * 43.;
-                let hover = region(Rect::from_xywh(x - 19., 112., 38., 38.), Action::Accent(i));
-                d.canvas
-                    .draw_circle((x, 131.), if hover { 15. } else { 13. }, &ink(color));
-                if self.accent == i {
-                    d.icon("\u{e73e}", x, 131., 13., 0xff121218);
+                let state = controls.button(
+                    Rect::from_xywh(x - 19., 112., 38., 38.),
+                    Action::Accent(i),
+                    self.accent == i,
+                );
+                d.canvas.draw_circle(
+                    (x, 131.),
+                    13. + 2. * state.hover - 2. * state.press,
+                    &ink(color),
+                );
+                if state.position.x > 0. {
+                    d.icon(
+                        "\u{e73e}",
+                        x,
+                        131.,
+                        13.,
+                        blend(0x00121218, 0xff121218, state.position.x),
+                    );
                 }
             }
             d.line((157., 162.), (873., 162.), 1., 0x0dffffff);
@@ -281,16 +312,27 @@ impl Ui {
             if index > 0 {
                 d.line((164., y), (866., y), 1., 0x0fffffff);
             }
-            if !matches!(
+            let focus = if !matches!(
                 action,
                 Action::Slider(_) | Action::Color(_) | Action::Select(..)
-            ) && region(bounds, action)
-            {
-                d.round(bounds, 14., 0x0fffffff);
-            }
+            ) {
+                let state = controls.button(bounds, action, self.binding && action == Action::Bind);
+                d.round(
+                    bounds,
+                    14.,
+                    blend(
+                        0x00ffffff,
+                        0x32ffffff,
+                        state.hover * 0.3 + state.press * 0.7,
+                    ),
+                );
+                state.position.x
+            } else {
+                0.
+            };
             match action {
                 Action::Toggle(_) | Action::Switch(_) => {
-                    let (t, on) = match action {
+                    let t = match action {
                         Action::Toggle(module) => {
                             let i = module as usize;
                             let info = &self.modules[module];
@@ -312,14 +354,13 @@ impl Ui {
                                     d.text(info.category.name(), right, mid, 14., MUTED, 1.);
                                 }
                                 let more = Rect::from_xywh(738., mid - 20., 44., 40.);
-                                if region(more, Action::Options(module)) {
-                                    d.round(more, 12., 0x22ffffff);
-                                }
+                                let state = controls.button(more, Action::Options(module), false);
+                                d.round(more, 12., blend(0x00ffffff, 0x22ffffff, state.hover));
                                 d.icon("\u{e76c}", 760., mid, 14., MUTED);
                             } else {
                                 d.text(label, 166., mid, 16., WHITE, 0.);
                             }
-                            (self.transitions[i], info.is_enabled())
+                            self.transitions[i]
                         }
                         Action::Switch(key) => {
                             let Some(Value::Boolean(value)) = setting else {
@@ -327,10 +368,7 @@ impl Ui {
                             };
                             let on = value.get();
                             d.text(label, 166., mid, 16., WHITE, 0.);
-                            (
-                                self.switches.get(key).map_or(on as u8 as f32, |(_, t)| *t),
-                                on,
-                            )
+                            self.switches.get(key).map_or(on as u8 as f32, |(_, t)| *t)
                         }
                         _ => unreachable!(),
                     };
@@ -343,7 +381,7 @@ impl Ui {
                     d.canvas.draw_circle(
                         (827. + t * 22., mid),
                         12.5,
-                        &ink(if on || t > 0.2 { accent } else { 0xff99999e }),
+                        &ink(blend(0xff99999e, accent, t)),
                     );
                 }
                 Action::Select(key, selected) => {
@@ -355,15 +393,23 @@ impl Ui {
                     for &option in mode.options.iter().rev() {
                         let width = (d.text(option, 0., 0., 15., 0, 0.) + 32.).max(76.);
                         let bounds = Rect::from_xywh(right - width, mid - 17., width, 34.);
-                        let hover = region(bounds, Action::Select(key, option));
-                        let (bg, fg) = if option == selected {
-                            (accent, 0xff121218)
-                        } else if hover {
-                            (0x22ffffff, WHITE)
-                        } else {
-                            (0x86000000, MUTED)
-                        };
+                        let state = controls.button(
+                            bounds,
+                            Action::Select(key, option),
+                            option == selected,
+                        );
+                        let bg = blend(
+                            blend(0x86000000, 0x22ffffff, state.hover),
+                            accent,
+                            state.position.x,
+                        );
+                        let fg = blend(
+                            blend(MUTED, WHITE, state.hover),
+                            0xff121218,
+                            state.position.x,
+                        );
                         d.round(bounds, 11., bg);
+                        d.round(bounds, 11., blend(0, 0x40000000, state.press));
                         d.text(option, right - width / 2., mid, 15., fg, 0.5);
                         right -= width + 6.;
                     }
@@ -396,25 +442,20 @@ impl Ui {
                     d.round(
                         Rect::from_xywh(right - w, mid - 17., w, 34.),
                         11.,
-                        if self.binding {
-                            0x38000000 | tint
-                        } else {
-                            0x99000000
-                        },
+                        blend(0x99000000, 0x38000000 | tint, focus),
                     );
                     d.text(
                         &name,
                         right - w / 2.,
                         mid,
                         15.,
-                        if self.binding { accent } else { WHITE },
+                        blend(WHITE, accent, focus),
                         0.5,
                     );
                     if bind.is_some() {
                         let clear = Rect::from_xywh(830., mid - 18., 36., 36.);
-                        if region(clear, Action::ClearBind) {
-                            d.round(clear, 11., 0x44ff7777);
-                        }
+                        let state = controls.button(clear, Action::ClearBind, false);
+                        d.round(clear, 11., blend(0x00ff7777, 0x44ff7777, state.hover));
                         d.icon("\u{e711}", 848., mid, 13., MUTED);
                     }
                 }
@@ -422,23 +463,27 @@ impl Ui {
                     let Some(Value::Color(value)) = setting else {
                         continue;
                     };
-                    super::color_picker::draw(d, label, key, value, mid, region);
+                    super::color_picker::draw(d, label, key, value, mid, controls);
                 }
                 Action::Slider(_) => {
                     let Some(Value::Number(number)) = setting else {
                         continue;
                     };
-                    let value = number.get();
-                    let x =
-                        172. + 686. * (value - number.minimum) / (number.maximum - number.minimum);
+                    let bounds = Rect::from_xywh(172., mid - 1., 686., 30.);
+                    let ratio = if controls.held == Some(action) {
+                        self.dragRatio
+                    } else {
+                        (number.get() - number.minimum) / (number.maximum - number.minimum)
+                    };
+                    let state = controls.track(bounds, action, Point::new(ratio, 0.));
+                    let x = bounds.left + bounds.width() * state.position.x;
                     d.text(label, 166., mid - 12., 15., WHITE, 0.);
                     d.text(&number.to_string(), 866., mid - 12., 14., MUTED, 1.);
-                    let hover = region(Rect::from_xywh(172., mid - 1., 686., 30.), action);
                     d.line((172., mid + 14.), (858., mid + 14.), 5., 0x30ffffff);
                     d.line((172., mid + 14.), (x, mid + 14.), 5., 0x5f000000 | tint);
                     d.canvas.draw_circle(
                         (x, mid + 14.),
-                        if hover { 11. } else { 9.5 },
+                        9.5 + 1.5 * state.hover + state.press,
                         &ink(accent),
                     );
                 }
