@@ -426,10 +426,17 @@ impl Ui {
                         Action::Toggle(module) => {
                             let i = module as usize;
                             let info = &self.modules[module];
-                            if module == Module::WebProtect
-                                && let Some(error) = self.modules.webProtect.error
-                            {
+                            if let Some(error) = match module {
+                                Module::WebProtect => self.modules.webProtect.error,
+                                Module::ProgramPlus => self.modules.programPlus.error,
+                                _ => None,
+                            } {
                                 d.text(error, 307., mid, 14., 0xffffa9a9, 0.);
+                            } else if module == Module::ProgramPlus
+                                && info.is_enabled()
+                                && !self.modules.programPlus.powerToysSearch.get()
+                            {
+                                d.text("PowerToysSearch is off", 307., mid, 14., MUTED, 0.);
                             }
                             if self.detail.is_none() {
                                 d.text(label, 166., mid, 17., WHITE, 0.);

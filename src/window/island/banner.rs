@@ -1,16 +1,10 @@
-use windows::{
-    Win32::{
-        Foundation::{CloseHandle, HWND, RECT},
-        System::Threading::{
-            OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
-        },
-        UI::{
-            Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent},
-            HiDpi::GetDpiForWindow,
-            WindowsAndMessaging::*,
-        },
+use windows::Win32::{
+    Foundation::{HWND, RECT},
+    UI::{
+        Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent},
+        HiDpi::GetDpiForWindow,
+        WindowsAndMessaging::*,
     },
-    core::PWSTR,
 };
 
 pub(super) struct Hook([HWINEVENTHOOK; 2]);
@@ -111,25 +105,10 @@ unsafe extern "system" fn shown(
                 return;
             }
         }
-        let mut pid = 0;
-        GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+        let Some(name) = crate::utility::window_utility::process_name(hwnd) else {
             return;
         };
-        let mut path = [0u16; 1024];
-        let mut size = path.len() as u32;
-        let result = QueryFullProcessImageNameW(
-            process,
-            Default::default(),
-            PWSTR(path.as_mut_ptr()),
-            &mut size,
-        );
-        let _ = CloseHandle(process);
-        if result.is_err() {
-            return;
-        }
-        let path = String::from_utf16_lossy(&path[..size as usize]).to_ascii_lowercase();
-        let host = path.rsplit('\\').next().unwrap_or_default();
+        let host = name.as_str();
         if matches!(host, "shellexperiencehost.exe" | "shellhost.exe")
             || (named || class.starts_with("Toast"))
                 && matches!(host, "explorer.exe" | "sihost.exe")

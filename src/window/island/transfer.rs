@@ -13,13 +13,7 @@ use windows::{
         Foundation::*,
         Graphics::Gdi::{BITMAP, DeleteObject, GetObjectW},
         System::{
-            Com::*,
-            Ole::*,
-            SystemServices::MODIFIERKEYS_FLAGS,
-            Threading::{
-                GetCurrentThreadId, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-                QueryFullProcessImageNameW,
-            },
+            Com::*, Ole::*, SystemServices::MODIFIERKEYS_FLAGS, Threading::GetCurrentThreadId,
         },
         UI::{
             Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent},
@@ -28,7 +22,7 @@ use windows::{
             WindowsAndMessaging::*,
         },
     },
-    core::{AgileReference, HSTRING, Interface, PWSTR, Ref, Result, implement},
+    core::{AgileReference, HSTRING, Interface, Ref, Result, implement},
 };
 
 thread_local! {
@@ -60,26 +54,7 @@ unsafe extern "system" fn capture(
         {
             return;
         }
-        let mut pid = 0;
-        GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
-            return;
-        };
-        let mut path = [0u16; 1024];
-        let mut len = path.len() as u32;
-        let result = QueryFullProcessImageNameW(
-            process,
-            Default::default(),
-            PWSTR(path.as_mut_ptr()),
-            &mut len,
-        );
-        let _ = CloseHandle(process);
-        if result.is_ok()
-            && String::from_utf16_lossy(&path[..len as usize])
-                .rsplit('\\')
-                .next()
-                .is_some_and(|name| name.eq_ignore_ascii_case("explorer.exe"))
-        {
+        if crate::utility::window_utility::process_name(hwnd).as_deref() == Some("explorer.exe") {
             SOURCE.set(hwnd);
             let _ = PostThreadMessageW(GetCurrentThreadId(), WM_NULL, WPARAM(0), LPARAM(0));
         }

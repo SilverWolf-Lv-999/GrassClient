@@ -373,6 +373,9 @@ impl Ui {
                     value.set(!old);
                     let value = value.clone();
                     if self.list.is_none() {
+                        if key == "PowerToysSearch" {
+                            self.modules.programPlus.sync();
+                        }
                         self.switches
                             .entry(key)
                             .or_insert((value, old as u8 as f32));

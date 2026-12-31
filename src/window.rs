@@ -188,6 +188,9 @@ pub fn run() -> Result<()> {
                             ui.exitRequested = true;
                             break;
                         }
+                        msg if msg == WM_APP + 4 && message.hwnd.is_invalid() => {
+                            ui.modules.programPlus.sync();
+                        }
                         msg if msg == WM_APP + 3
                             && message.hwnd == island.hwnd
                             && lp != 0

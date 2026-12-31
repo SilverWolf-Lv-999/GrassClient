@@ -7,6 +7,7 @@ mod bind;
 mod misc;
 mod module_base;
 mod modules_manager;
+mod other;
 mod render;
 mod web;
 

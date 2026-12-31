@@ -10,7 +10,7 @@ fn registration_and_global_search() {
     assert_eq!(
         Module::ALL.map(|id| modules[id].is_enabled()),
         [
-            true, true, true, false, false, false, true, false, false, false, false
+            true, true, true, false, false, false, true, false, false, false, false, false
         ]
     );
     for (category, expected) in [
@@ -28,7 +28,7 @@ fn registration_and_global_search() {
                 Module::HideRender,
             ],
         ),
-        (Category::Other, &[]),
+        (Category::Other, &[Module::ProgramPlus]),
         (Category::Web, &[Module::WebProtect]),
     ] {
         assert!(modules.filter(category, "").eq(expected.iter().copied()));

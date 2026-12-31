@@ -172,7 +172,7 @@ fn gpu_layers_and_input() -> Result<()> {
     ui.activate(Action::Back);
     for (page, module) in [
         (Page::Category(Category::App), Some(Module::Watermark)),
-        (Page::Category(Category::Other), None),
+        (Page::Category(Category::Other), Some(Module::ProgramPlus)),
         (Page::Category(Category::Web), Some(Module::WebProtect)),
         (Page::Category(Category::Misc), Some(Module::ClickGui)),
     ] {
@@ -180,6 +180,20 @@ fn gpu_layers_and_input() -> Result<()> {
         ui.pointer = Point::new(-1., -1.);
         render(&mut ui);
         assert_eq!(hit(&mut ui, 835., 147.), module.map(Action::Toggle));
+        if module == Some(Module::ProgramPlus) {
+            ui.activate(Action::Options(Module::ProgramPlus));
+            render(&mut ui);
+            assert_eq!(
+                hit(&mut ui, 830., 291.),
+                Some(Action::Switch("PowerToysSearch"))
+            );
+            assert!(ui.modules.programPlus.powerToysSearch.get());
+            ui.activate(Action::Switch("PowerToysSearch"));
+            assert!(!ui.modules.programPlus.powerToysSearch.get());
+            assert!(!ui.modules[Module::ProgramPlus].is_enabled());
+            ui.activate(Action::Switch("PowerToysSearch"));
+            ui.activate(Action::Back);
+        }
         if module == Some(Module::WebProtect) {
             for (x, y, expected) in [
                 (760., 143., Action::Options(Module::WebProtect)),
