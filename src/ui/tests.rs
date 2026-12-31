@@ -1,6 +1,31 @@
 use super::*;
 
 #[test]
+fn module_switches_survive_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = ClientConfig(dir.path().join("binds.ini"));
+    let mut ui = Ui::default();
+    ui.activate(Action::Toggle(Module::Watermark));
+    assert!(ui.configChanged);
+    ui.configChanged = false;
+    ui.modules.set_bind(Module::Keystrokes, Some(65)).unwrap();
+    ui.poll_binds(|_| false);
+    ui.poll_binds(|key| key == 65);
+    assert!(ui.configChanged);
+    config.save(&ui.modules, &ui.preferences).unwrap();
+
+    let mut restored = Ui::default();
+    restored.load_config(&config);
+    assert!(!restored.modules[Module::Watermark].is_enabled());
+    assert!(restored.modules[Module::Keystrokes].is_enabled());
+    assert_eq!(restored.modules.post_tick(&mut false), 16);
+    assert_eq!(restored.modules.pendingSound, None);
+    assert!(!restored.configChanged);
+    assert_eq!(restored.transitions[Module::Watermark as usize], 0.);
+    assert_eq!(restored.transitions[Module::Keystrokes as usize], 1.);
+}
+
+#[test]
 fn edit_profile_list_and_discard_invalid_drafts() {
     use windows::Win32::UI::Input::KeyboardAndMouse::*;
     let mut ui = Ui::default();

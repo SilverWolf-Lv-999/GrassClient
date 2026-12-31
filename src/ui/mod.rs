@@ -7,7 +7,7 @@ pub use color_picker::ColorPart;
 mod icons;
 
 use crate::common::{
-    config::Preferences,
+    config::{ClientConfig, Preferences},
     value::{BooleanValue, Settings, Value},
 };
 use crate::modules::{Category, Module, ModuleEvent, ModulesManager, Render2D, RenderIsland};
@@ -163,6 +163,11 @@ impl Default for Ui {
 }
 
 impl Ui {
+    pub fn load_config(&mut self, config: &ClientConfig) {
+        config.load(&mut self.modules, &self.preferences);
+        self.transitions = Module::ALL.map(|id| self.modules[id].is_enabled() as u8 as f32);
+    }
+
     fn settings(&self) -> Option<&Settings> {
         if let Some(row) = self
             .list
@@ -299,7 +304,10 @@ impl Ui {
                     self.visible = true;
                     self.transitions[module as usize] = 1.;
                 }
-                ModuleEvent::RedrawHud => self.redrawHud = true,
+                ModuleEvent::RedrawHud => {
+                    self.redrawHud = true;
+                    self.configChanged = true;
+                }
             },
             Action::Options(module) => self.detail = Some(module),
             Action::ClearBind => {

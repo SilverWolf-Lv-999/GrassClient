@@ -101,15 +101,17 @@ impl ModulesManager {
     }
 
     pub fn toggle(&mut self, id: Module) -> ModuleEvent {
-        self.set_enabled(id, !self[id].is_enabled()).unwrap()
+        let enabled = !self[id].is_enabled();
+        let event = self.set_enabled(id, enabled).unwrap();
+        if self[id].is_enabled() == enabled || id == Module::ClickGui {
+            self.feedback(id, enabled);
+        }
+        event
     }
 
     pub fn set_enabled(&mut self, id: Module, enabled: bool) -> Option<ModuleEvent> {
         let event = self.module_mut(id).set_enabled(enabled)?;
         self.sync_listeners(id);
-        if self[id].is_enabled() == enabled || id == Module::ClickGui {
-            self.feedback(id, enabled);
-        }
         Some(event)
     }
 

@@ -76,6 +76,7 @@ fn binds_survive_restart_without_resetting_other_settings() {
     let file = std::env::temp_dir().join(format!("grass-binds-{}.ini", std::process::id()));
     let config = ClientConfig(file.clone());
     let mut modules = ModulesManager::default();
+    modules.toggle(Module::Watermark);
     modules.set_bind(Module::ClickGui, None).unwrap();
     modules
         .set_bind(Module::Watermark, Some(VK_INSERT.0))
@@ -96,7 +97,6 @@ fn binds_survive_restart_without_resetting_other_settings() {
     prefs.keepBackground.set(false);
     config.save(&modules, &prefs).unwrap();
     let mut restored = ModulesManager::default();
-    restored.toggle(Module::Watermark);
     let prefs = crate::common::config::Preferences::default();
     config.load(&mut restored, &prefs);
     assert!(!prefs.keepBackground.get());

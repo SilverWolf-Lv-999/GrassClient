@@ -128,7 +128,7 @@ pub fn run() -> Result<()> {
                 .join("binds.ini"),
         );
         let mut ui = Ui::default();
-        config.load(&mut ui.modules, &ui.preferences);
+        ui.load_config(&config);
         ui.visible = true;
         let mut message = MSG::default();
         let mut shown = false;
@@ -172,7 +172,10 @@ pub fn run() -> Result<()> {
                     let wp = message.wParam.0;
                     let lp = message.lParam.0;
                     match message.message {
-                        WM_QUIT => break 'display,
+                        WM_QUIT => {
+                            ui.exitRequested = true;
+                            break;
+                        }
                         WM_APP if message.hwnd == island.hwnd && wp == WM_CLOSE as usize => {
                             if ui.modules[Module::DynamicIsLand].is_enabled() {
                                 ui.activate(Action::Toggle(Module::DynamicIsLand));
@@ -219,7 +222,10 @@ pub fn run() -> Result<()> {
                                 } else {
                                     Action::Toggle(Module::ClickGui)
                                 }),
-                                2 => break 'display,
+                                2 => {
+                                    ui.exitRequested = true;
+                                    break;
+                                }
                                 _ => {}
                             }
                         }

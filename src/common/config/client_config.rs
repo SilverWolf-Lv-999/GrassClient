@@ -88,11 +88,30 @@ impl ClientConfig {
         }
         for (id, key) in Module::ALL.into_iter().zip(keys) {
             let _ = modules.set_bind(id, key);
+            if id != Module::ClickGui
+                && let Some(raw @ ("0" | "1")) = values
+                    .get(format!("{}.enabled", modules[id].name).as_str())
+                    .copied()
+            {
+                modules.set_enabled(id, raw == "1");
+            }
         }
     }
 
     pub fn save(&self, modules: &ModulesManager, prefs: &Preferences) -> io::Result<()> {
         let mut text = String::new();
+        for id in Module::ALL {
+            if id != Module::ClickGui {
+                let entry = &modules[id];
+                writeln!(
+                    text,
+                    "{}.enabled={}",
+                    entry.name,
+                    u8::from(entry.is_enabled())
+                )
+                .unwrap();
+            }
+        }
         let mut seen = HashSet::new();
         for setting in settings(modules, prefs) {
             if !seen.insert(setting.key) {
