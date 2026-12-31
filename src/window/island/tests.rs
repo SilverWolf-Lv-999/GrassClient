@@ -57,6 +57,102 @@ fn island_handles_input_only_inside_the_visible_capsule() -> Result<()> {
         let hit = |x, y| WindowFromPoint(POINT { x, y }) == hwnd;
         assert!(hit(480, 48));
         assert!(!hit(396, 31) && !hit(480, 69));
+        {
+            use crate::common::prompt::{Answer, Form, Request};
+            use std::sync::mpsc;
+            let (reply, answers) = mpsc::channel();
+            let request = |id| Request {
+                id,
+                app: "测试".into(),
+                icon: None,
+                reply: reply.clone(),
+                form: Form {
+                    question: "选择一个选项或输入回复".into(),
+                    choices: vec!["是".into(), "否".into()],
+                    placeholder: Some("自行回复".into()),
+                    submit: "发送".into(),
+                },
+            };
+            let now = Instant::now();
+            let mut advance = |ui: &mut Ui, island: &mut IslandWindow, ms| -> Result<()> {
+                ui.modules
+                    .island
+                    .tick(&ui.modules.lyrics, now + Duration::from_millis(ms));
+                island.update(ui, &mut graphics, &fonts, 960, 1.)
+            };
+            assert!(ui.modules.island.bubbles.add(request(1)));
+            assert!(!ui.modules.island.bubbles.add(request(1)));
+            advance(&mut ui, &mut island, 0)?;
+            advance(&mut ui, &mut island, 550)?;
+            let ball = island.pieces[0];
+            assert_eq!(ball.width(), 36.);
+            let main = island.frame.unwrap().1.map_rect(island.frame.unwrap().0).0;
+            assert_eq!(main.left + ball.right, 960.);
+            assert!(hit(570, 48) && !hit(547, 48) && hit(480, 48));
+            for message in [WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP] {
+                island.mouse(&mut ui, message, (ball.center_x() - stage.left as f32, 48.));
+            }
+            assert!(!ui.modules.island.hovered);
+            advance(&mut ui, &mut island, 560)?;
+            advance(&mut ui, &mut island, 1150)?;
+            let panel = island.pieces[3];
+            assert!(hit(480, 100) && !hit(480, 70));
+            assert_eq!(island.frame.unwrap().0.height(), 36.);
+            let click = |island: &mut IslandWindow, ui: &mut Ui, x, y| {
+                island.mouse(ui, WM_LBUTTONDOWN, (x - stage.left as f32, y));
+                island.mouse(ui, WM_LBUTTONUP, (x - stage.left as f32, y));
+            };
+            click(&mut island, &mut ui, panel.right - 43., panel.bottom - 30.);
+            assert!(answers.try_recv().is_err());
+            click(&mut island, &mut ui, panel.left + 80., panel.top + 143.);
+            click(&mut island, &mut ui, panel.right - 43., panel.bottom - 30.);
+            click(&mut island, &mut ui, panel.right - 43., panel.bottom - 30.);
+            assert_eq!(answers.try_recv()?, (1, Answer::Choice(1)));
+            assert!(answers.try_recv().is_err());
+            for id in 2..=4 {
+                assert_eq!(ui.modules.island.bubbles.add(request(id)), id <= 3);
+            }
+            advance(&mut ui, &mut island, 1200)?;
+            advance(&mut ui, &mut island, 1800)?;
+            let last = island.pieces[2];
+            let main = island.frame.unwrap().1.map_rect(island.frame.unwrap().0).0;
+            assert_eq!(main.left + last.right, 960.);
+            click(&mut island, &mut ui, last.center_x(), 48.);
+            advance(&mut ui, &mut island, 1810)?;
+            advance(&mut ui, &mut island, 2410)?;
+            let panel = island.pieces[3];
+            click(&mut island, &mut ui, panel.left + 48., panel.bottom - 30.);
+            advance(&mut ui, &mut island, 2420)?;
+            assert!(!island.editor.hwnd.is_invalid());
+            SetWindowTextW(island.editor.hwnd, w!("自定义回复 🎵"))?;
+            assert_eq!(GetFocus(), island.editor.hwnd);
+            let mut msg = MSG::default();
+            assert!(
+                PeekMessageW(&mut msg, Some(hwnd), WM_APP + 3, WM_APP + 3, PM_REMOVE).as_bool()
+            );
+            assert_eq!(msg.lParam.0, island.editor.hwnd.0 as isize);
+            assert_eq!(msg.wParam.0 >> 16, EN_CHANGE as usize);
+            let text = island.editor.text();
+            assert_eq!(text, "自定义回复 🎵");
+            *ui.modules.island.bubbles.input().unwrap().1 = text.clone();
+            click(&mut island, &mut ui, panel.right - 45., panel.bottom - 30.);
+            assert_eq!(answers.try_recv()?, (3, Answer::Text(text)));
+            advance(&mut ui, &mut island, 2430)?;
+            assert!(island.editor.hwnd.is_invalid());
+            ui.modules.island.pointer(true, false);
+            advance(&mut ui, &mut island, 2500)?;
+            advance(&mut ui, &mut island, 3100)?;
+            assert!(island.pieces.iter().all(Rect::is_empty));
+            ui.modules.island.pointer(false, false);
+            advance(&mut ui, &mut island, 3200)?;
+            advance(&mut ui, &mut island, 4800)?;
+            advance(&mut ui, &mut island, 5300)?;
+            advance(&mut ui, &mut island, 5900)?;
+            assert_eq!(island.pieces[2], last);
+            assert!(island.pieces[3].is_empty());
+            ui.modules.island.bubbles = Default::default();
+            advance(&mut ui, &mut island, 6000)?;
+        }
         let pointer = ui.pointer;
         island.mouse(&mut ui, WM_MOUSEMOVE, (330., 92.));
         assert!(ui.modules.island.hovered && ui.modules.island.dirty);

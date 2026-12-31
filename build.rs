@@ -3,6 +3,7 @@ use std::{env, path::PathBuf, process::Command};
 fn main() {
     println!("cargo:rerun-if-changed=assets/grass.ico");
     println!("cargo:rerun-if-changed=assets/grass.rc");
+    println!("cargo:rerun-if-changed=assets/grass.manifest");
     let resource = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("grass.res");
     let status = Command::new("llvm-rc")
         .args(["/no-preprocess", "/FO"])

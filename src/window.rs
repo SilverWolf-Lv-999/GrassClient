@@ -28,6 +28,18 @@ const WM_MOUSELEAVE: u32 = 0x02a3;
 unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         match message {
+            WM_CTLCOLOREDIT => {
+                use windows::Win32::Graphics::Gdi::*;
+                let dc = HDC(wp.0 as _);
+                SetTextColor(dc, COLORREF(0xfaf6f5));
+                SetBkColor(dc, COLORREF(0x473527));
+                SetDCBrushColor(dc, COLORREF(0x473527));
+                LRESULT(GetStockObject(DC_BRUSH).0 as isize)
+            }
+            WM_COMMAND if matches!((wp.0 >> 16) as u32, EN_CHANGE | EN_KILLFOCUS) => {
+                let _ = PostMessageW(Some(hwnd), WM_APP + 3, wp, lp);
+                LRESULT(0)
+            }
             WM_ERASEBKGND => LRESULT(1),
             TRAY_EVENT if matches!(lp.0 as u32, WM_LBUTTONUP | WM_RBUTTONUP) => {
                 let _ = PostMessageW(Some(hwnd), TRAY_ACTION, wp, lp);
@@ -176,6 +188,30 @@ pub fn run() -> Result<()> {
                             ui.exitRequested = true;
                             break;
                         }
+                        msg if msg == WM_APP + 3
+                            && message.hwnd == island.hwnd
+                            && lp != 0
+                            && lp == island.editor.hwnd.0 as isize =>
+                        {
+                            let state = &mut ui.modules.island;
+                            if let Some((_, draft)) = state.bubbles.input() {
+                                *draft = island.editor.text();
+                                if (wp >> 16) as u32 == EN_KILLFOCUS
+                                    && GetFocus() != island.editor.hwnd
+                                {
+                                    state.bubbles.editing = false;
+                                }
+                                state.dirty = true;
+                            }
+                        }
+                        WM_KEYDOWN
+                            if message.hwnd == island.editor.hwnd && wp == VK_RETURN.0 as usize =>
+                        {
+                            if lp & (1 << 30) == 0 {
+                                ui.modules.island.bubbles.enter(island.editor.text());
+                                ui.modules.island.dirty = true;
+                            }
+                        }
                         WM_APP if message.hwnd == island.hwnd && wp == WM_CLOSE as usize => {
                             if ui.modules[Module::DynamicIsLand].is_enabled() {
                                 ui.activate(Action::Toggle(Module::DynamicIsLand));
@@ -229,6 +265,19 @@ pub fn run() -> Result<()> {
                                 _ => {}
                             }
                         }
+                        WM_KEYDOWN
+                            if message.hwnd == island.editor.hwnd && wp == VK_ESCAPE.0 as usize =>
+                        {
+                            ui.modules.island.bubbles.editing = false;
+                            ui.modules.island.dirty = true;
+                        }
+                        WM_KEYDOWN | WM_SYSKEYDOWN | WM_CHAR
+                            if message.hwnd == island.editor.hwnd
+                                || message.hwnd == island.hwnd =>
+                        {
+                            let _ = TranslateMessage(&message);
+                            DispatchMessageW(&message);
+                        }
                         WM_KEYDOWN | WM_SYSKEYDOWN if ui.binding && message.hwnd == gui => {
                             if lp & (1 << 30) == 0 {
                                 let key = crate::utility::input_utility::message_key(wp as u16, lp);
@@ -256,8 +305,15 @@ pub fn run() -> Result<()> {
                                 ui.activate(Action::Input(c));
                             }
                         }
-                        WM_MOUSEWHEEL if message.hwnd == island.hwnd => {
-                            ui.modules.island.scroll((wp >> 16) as i16);
+                        WM_MOUSEWHEEL
+                            if message.hwnd == island.hwnd
+                                || (!island.editor.hwnd.is_invalid()
+                                    && message.hwnd == island.editor.hwnd) =>
+                        {
+                            let delta = (wp >> 16) as i16;
+                            if !ui.modules.island.bubbles.scroll(delta) {
+                                ui.modules.island.scroll(delta);
+                            }
                         }
                         WM_MOUSEHWHEEL if message.hwnd == island.hwnd => {
                             ui.modules
@@ -355,7 +411,14 @@ pub fn run() -> Result<()> {
                 {
                     ui.bind_key(VK_RSHIFT.0);
                 }
-                ui.poll_binds(|key| GetAsyncKeyState(key.into()) < 0);
+                if ui.modules.island.bubbles.editing {
+                    ui.modules.pressed(|key| GetAsyncKeyState(key.into()) < 0);
+                } else {
+                    ui.poll_binds(|key| GetAsyncKeyState(key.into()) < 0);
+                }
+                if ui.modules[Module::DynamicIsLand].is_enabled() {
+                    ui.modules.island.bubbles.listen();
+                }
                 if let Some(enabled) = ui.modules.pendingSound.take() {
                     crate::utility::sound_utility::play_toggle(enabled);
                 }

@@ -128,7 +128,7 @@ impl Graphics {
             }
             let visual = self.composition.CreateVisual()?;
             visual.SetContent(&swap)?;
-            let target = self.composition.CreateTargetForHwnd(window, true)?;
+            let target = self.composition.CreateTargetForHwnd(window, false)?;
             target.SetRoot(&visual)?;
             Ok(Layer {
                 buffers,

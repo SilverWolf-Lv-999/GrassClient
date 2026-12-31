@@ -9,6 +9,7 @@ use skia_safe::{BlurStyle, Canvas, MaskFilter, Matrix, RRect, Rect};
 use std::f32::consts::PI;
 use windows::core::{PCWSTR, w};
 mod banner;
+mod editor;
 #[cfg(test)]
 mod tests;
 mod transfer;
@@ -25,6 +26,8 @@ pub(super) struct IslandWindow {
     pub hwnd: HWND,
     layer: Option<Layer>,
     frame: Option<(Rect, Matrix, RRect)>,
+    pieces: [Rect; 4],
+    pub editor: editor::Editor,
     banner: Option<banner::Hook>,
     transfer: Option<transfer::Transfer>,
 }
@@ -51,12 +54,16 @@ impl IslandWindow {
             hwnd,
             layer: None,
             frame: None,
+            pieces: Default::default(),
+            editor: Default::default(),
             banner: None,
             transfer: None,
         })
     }
 
     pub fn hide(&mut self) {
+        self.editor.hide();
+        self.pieces = Default::default();
         self.transfer = None;
         self.banner = None;
         if self.frame.take().is_some() {
@@ -91,9 +98,17 @@ impl IslandWindow {
                 });
             }
         }
+        let point = (point.0 + island.stage(face).left, point.1);
+        let click = matches!(message, WM_LBUTTONDOWN | WM_LBUTTONDBLCLK);
+        if hovered && island.bubbles.hit(point.into(), click) {
+            island.dirty |= click;
+            if island.hovered {
+                island.pointer(false, false);
+            }
+            return;
+        }
         let pressed = match message {
             WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
-                let point = (point.0 + island.stage(face).left, point.1);
                 let handled = transform.invert().is_some_and(|inverse| {
                     island.click_page(face, inverse.map_point(point), &ui.modules.lyrics)
                 });
@@ -131,14 +146,15 @@ impl IslandWindow {
         if self.transfer.is_none() {
             self.transfer = Some(transfer::Transfer::register(self.hwnd)?);
         }
-        let island = &ui.modules.island;
+        let island = &mut ui.modules.island;
         let (face, transform) = island.frame(width as f32 / scale);
         let depth = island.depth();
         let bottom = island.layer(face, depth).0.bottom;
         let radius = island.layer(face, 0).1;
         let shadow = RRect::new_rect_xy(Rect { bottom, ..face }, radius, radius);
-        let changed = self.frame != Some((face, transform, shadow));
-        if !changed && !ui.modules.island.dirty {
+        let pieces = island.bubbles.layout(face, fonts);
+        let changed = self.frame != Some((face, transform, shadow)) || self.pieces != pieces;
+        if !changed && !island.dirty {
             return Ok(());
         }
         let stage = island.stage(face);
@@ -147,10 +163,17 @@ impl IslandWindow {
         if self.layer.is_none() {
             self.layer = Some(graphics.layer(self.hwnd, w, h)?);
         }
+        self.editor
+            .update(self.hwnd, island.bubbles.input(), stage.left, scale)?;
+        let island = &ui.modules.island;
         graphics.draw(self.layer.as_mut().unwrap(), scale, |canvas| {
             canvas.translate((-stage.left, -stage.top));
+            let drawing = Drawing { canvas, fonts };
+            island.bubbles.draw(&drawing);
+            canvas.save();
             canvas.concat(&transform);
-            ui.island(&Drawing { canvas, fonts }, face);
+            ui.island(&drawing, face);
+            canvas.restore();
         })?;
         if self.frame.is_none() {
             graphics.commit()?;
@@ -224,6 +247,26 @@ impl IslandWindow {
                         let _ = DeleteObject(back.into());
                     }
                 }
+                for (i, rect) in pieces.iter().enumerate() {
+                    if rect.is_empty() {
+                        continue;
+                    }
+                    let diameter = (rect.height().min(if i == 3 { 44. } else { rect.width() })
+                        * scale)
+                        .round() as i32;
+                    let part = CreateRoundRectRgn(
+                        ((rect.left - stage.left) * scale).floor() as i32,
+                        (rect.top * scale).floor() as i32,
+                        ((rect.right - stage.left) * scale).ceil() as i32 + 1,
+                        (rect.bottom * scale).ceil() as i32 + 1,
+                        diameter,
+                        diameter,
+                    );
+                    if !part.is_invalid() {
+                        CombineRgn(Some(region), Some(region), Some(part), RGN_OR);
+                        let _ = DeleteObject(part.into());
+                    }
+                }
                 if SetWindowRgn(self.hwnd, Some(region), true) == 0 {
                     let _ = DeleteObject(region.into());
                     anyhow::bail!("Island window region update failed");
@@ -233,6 +276,7 @@ impl IslandWindow {
                 }
             }
             ui.redrawHud = true;
+            self.pieces = pieces;
             self.frame = Some((face, transform, shadow));
         }
         ui.modules.island.dirty = false;
@@ -247,6 +291,15 @@ impl IslandWindow {
             canvas.translate((0., 5.));
             canvas.concat(&transform);
             canvas.draw_rrect(bounds, &shadow);
+            canvas.restore();
+            canvas.save();
+            canvas.translate((0., 5.));
+            for (i, rect) in self.pieces.iter().enumerate() {
+                if !rect.is_empty() {
+                    let r = if i == 3 { 22. } else { rect.height() * 0.5 };
+                    canvas.draw_round_rect(*rect, r, r, &shadow);
+                }
+            }
             canvas.restore();
         }
     }

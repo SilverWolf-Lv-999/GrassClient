@@ -5,6 +5,7 @@ mod inbox;
 mod music;
 mod notifications;
 mod pages;
+mod prompts;
 mod shelf;
 pub(in crate::modules) mod spectrum;
 #[cfg(test)]
@@ -49,6 +50,7 @@ pub struct DynamicIsLand {
     panel: pages::PanelSize,
     player: music::MusicPage,
     shelf: shelf::Shelf,
+    pub bubbles: prompts::Bubbles,
     pub dirty: bool,
     pub hovered: bool,
     pub pressed: bool,
@@ -77,6 +79,7 @@ impl DynamicIsLand {
             player: Default::default(),
             shelf: Default::default(),
             base,
+            bubbles: Default::default(),
             dirty: Default::default(),
             hovered: Default::default(),
             pressed: Default::default(),
@@ -162,6 +165,11 @@ impl DynamicIsLand {
             self.pages.wheel = 0;
         }
         let mut moving = turning;
+        moving |= self.bubbles.advance(
+            !expanded && self.flip.visible != Page::Expanded,
+            now,
+            &mut self.dirty,
+        );
         self.dirty |= turning;
         if !expanded && self.flip.blend(Page::Expanded).1 == 0. {
             self.player.queueOpen = false;
@@ -270,6 +278,7 @@ impl DynamicIsLand {
         if self.flip.visible == Page::Expanded {
             transform.pre_concat(&self.panel.turn.panel_transform(face));
         }
+        transform.post_translate((-self.bubbles.width(face) * 0.5, 0.));
         (face, transform)
     }
 
@@ -478,6 +487,7 @@ impl ModuleLifecycle for DynamicIsLand {
         self.panel = Default::default();
         self.player = Default::default();
         self.shelf = Default::default();
+        self.bubbles = Default::default();
         self.dirty = false;
         self.hovered = false;
         self.pressed = false;
