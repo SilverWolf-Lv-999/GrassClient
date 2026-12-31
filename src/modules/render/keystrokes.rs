@@ -1,6 +1,6 @@
 use crate::modules::events::Listeners;
-use crate::modules::{Category, ModuleBase, ModuleLifecycle};
-use crate::utility::{drawing_utility::Drawing, input_utility::poll_keys};
+use crate::modules::{Category, Module, ModuleBase, ModuleLifecycle, Render2D};
+use crate::utility::input_utility::poll_keys;
 use skia_safe::Rect;
 
 pub struct Keystrokes {
@@ -22,7 +22,7 @@ impl Keystrokes {
         poll_keys(&mut self.keys, [87, 65, 83, 68])
     }
 
-    fn draw(&self, d: &Drawing, mouse: bool, base: u32, accent: u32) {
+    fn draw(&self, e: &Render2D, mouse: bool, base: u32) {
         let dy = if mouse { 40. } else { 0. };
         for (i, label) in ["W", "A", "S", "D"].into_iter().enumerate() {
             let (x, y) = if i == 0 {
@@ -30,13 +30,10 @@ impl Keystrokes {
             } else {
                 ((i - 1) as f32 * 46., -42.)
             };
-            d.key(
-                label,
-                Rect::from_xywh(x, y - dy, 42., 42.),
-                self.keys[i],
-                base,
-                accent,
-            );
+            let bounds = Rect::from_xywh(x, y - dy, 42., 42.);
+            e.component(Module::Keystrokes, i, bounds, || {
+                e.drawing.key(label, bounds, self.keys[i], base, e.accent)
+            });
         }
     }
 }
@@ -49,10 +46,8 @@ impl ModuleLifecycle for Keystrokes {
                 16
             }),
             hud: Some(|m, e| {
-                m.input.draw(e, |base| {
-                    m.keystrokes
-                        .draw(e.drawing, m.mouse.is_enabled(), base, e.accent)
-                })
+                m.input
+                    .draw(e, |base| m.keystrokes.draw(e, m.mouse.is_enabled(), base))
             }),
             ..Default::default()
         }

@@ -9,6 +9,8 @@ pub(super) struct ClientTick<'a> {
 }
 
 pub struct Render2D<'a> {
+    pub(crate) hide: &'a super::render::HideRender,
+    pub(crate) now: Instant,
     pub drawing: &'a Drawing<'a>,
     pub width: f32,
     pub height: f32,
@@ -100,6 +102,7 @@ impl ModulesManager {
         for &(_, _, handler) in &self.events.hud {
             handler(self, &event);
         }
+        event.hide.finish(event.now);
     }
 
     pub fn post_island(&self, event: RenderIsland) {

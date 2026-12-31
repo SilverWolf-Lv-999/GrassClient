@@ -71,8 +71,18 @@ impl ModuleLifecycle for Crosshair {
     fn listeners(&self) -> Listeners {
         Listeners {
             hud: Some(|m, e| {
-                m.crosshair
-                    .draw(e.drawing, e.width / 2., e.height / 2., e.accent)
+                let (x, y) = (e.width * 0.5, e.height * 0.5);
+                let c = &m.crosshair;
+                let r = c.gap.get()
+                    + c.length.get()
+                    + c.stroke.get() * 0.5
+                    + c.outline.get() as u8 as f32;
+                e.component(
+                    crate::modules::Module::Crosshair,
+                    0,
+                    skia_safe::Rect::new(x - r, y - r, x + r, y + r),
+                    || c.draw(e.drawing, x, y, e.accent),
+                )
             }),
             ..Default::default()
         }

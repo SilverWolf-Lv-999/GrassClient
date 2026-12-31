@@ -109,12 +109,16 @@ fn gpu_layers_and_input() -> Result<()> {
         Some(Action::Options(Module::Crosshair))
     );
     assert_eq!(
-        hit(&mut ui, 760., 439.),
+        hit(&mut ui, 760., 403.),
         Some(Action::Options(Module::Lyrics))
     );
     assert_eq!(
-        hit(&mut ui, 835., 513.),
+        hit(&mut ui, 835., 469.),
         Some(Action::Toggle(Module::DynamicIsLand))
+    );
+    assert_eq!(
+        hit(&mut ui, 835., 535.),
+        Some(Action::Toggle(Module::HideRender))
     );
     ui.activate(Action::Options(Module::Lyrics));
     ui.pointer = Point::new(-1., -1.);

@@ -429,6 +429,8 @@ impl Ui {
 
     pub fn hud(&self, d: &crate::utility::drawing_utility::Drawing, width: f32, height: f32) {
         self.modules.post_render(Render2D {
+            hide: &self.modules.hideRender,
+            now: std::time::Instant::now(),
             drawing: d,
             width,
             height,

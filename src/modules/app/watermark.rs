@@ -1,8 +1,7 @@
 use crate::common::value::{BooleanValue, ModeValue, NumberValue};
 use crate::modules::events::Listeners;
 use crate::modules::render::spectrum;
-use crate::modules::{Category, ModuleBase, ModuleEvent, ModuleLifecycle};
-use crate::utility::drawing_utility::Drawing;
+use crate::modules::{Category, Module, ModuleBase, ModuleEvent, ModuleLifecycle, Render2D};
 use skia_safe::{Data, FilterMode, Image, Paint, Rect};
 use std::cell::OnceCell;
 use std::sync::{Arc, Mutex};
@@ -137,7 +136,8 @@ impl Watermark {
         wait
     }
 
-    fn draw(&self, d: &Drawing) {
+    fn draw(&self, e: &Render2D) {
+        let d = e.drawing;
         if self.mode.get() == "icon" {
             let icon = self.icon.get_or_init(|| {
                 Image::from_encoded(Data::new_copy(include_bytes!("../../../assets/grass.ico")))
@@ -145,21 +145,30 @@ impl Watermark {
             });
             let size = self.size.get();
             let top = (size * 0.875).max(18.);
-            d.canvas.draw_image_rect_with_sampling_options(
-                icon,
-                None,
-                Rect::new(18., top - size * self.stretch, 18. + size, top + size),
-                FilterMode::Linear,
-                &Paint::default(),
-            );
+            let bounds = Rect::new(18., top - size * self.stretch, 18. + size, top + size);
+            e.component(Module::Watermark, 0, bounds, || {
+                d.canvas.draw_image_rect_with_sampling_options(
+                    icon,
+                    None,
+                    bounds,
+                    FilterMode::Linear,
+                    &Paint::default(),
+                );
+            });
             return;
         }
-        d.round(Rect::from_xywh(18., 18., 130., 38.), 12., 0xd00c0d10);
-        d.text("Grass Client", 83., 37., 18., 0xffffffff, 0.5);
+        let bounds = Rect::from_xywh(18., 18., 130., 38.);
+        e.component(Module::Watermark, 0, bounds, || {
+            d.round(bounds, 12., 0xd00c0d10);
+            d.text("Grass Client", 83., 37., 18., 0xffffffff, 0.5);
+        });
         if self.clock.get() && !self.text.is_empty() {
             let w = d.text(&self.text, 0., 0., 16., 0, 0.) + 32.;
-            d.round(Rect::from_xywh(156., 18., w, 38.), 12., 0xd00c0d10);
-            d.text(&self.text, 156. + w / 2., 37., 16., 0xfffafafd, 0.5);
+            let bounds = Rect::from_xywh(156., 18., w, 38.);
+            e.component(Module::Watermark, 1, bounds, || {
+                d.round(bounds, 12., 0xd00c0d10);
+                d.text(&self.text, 156. + w / 2., 37., 16., 0xfffafafd, 0.5);
+            });
         }
     }
 }
@@ -174,7 +183,7 @@ impl ModuleLifecycle for Watermark {
     fn listeners(&self) -> Listeners {
         Listeners {
             tick: Some(|m, e| m.watermark.tick(e.redraw)),
-            hud: Some(|m, e| m.watermark.draw(e.drawing)),
+            hud: Some(|m, e| m.watermark.draw(e)),
             ..Default::default()
         }
     }

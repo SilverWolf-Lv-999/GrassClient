@@ -3,7 +3,9 @@ use super::{
     Category, ModuleBase, ModuleEvent, ModuleLifecycle,
     app::{ArrayList, Watermark},
     misc::ClickGui,
-    render::{Crosshair, DynamicIsLand, InputStyle, Keystrokes, Lyrics, Mouse, Notifcation},
+    render::{
+        Crosshair, DynamicIsLand, HideRender, InputStyle, Keystrokes, Lyrics, Mouse, Notifcation,
+    },
     web::WebProtect,
 };
 use std::ops::Index;
@@ -84,6 +86,7 @@ register_modules! {
     lyrics: Lyrics(),
     island: DynamicIsLand(),
     webProtect: WebProtect(),
+    hideRender: HideRender(),
 }
 
 impl ModulesManager {

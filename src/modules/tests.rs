@@ -10,7 +10,7 @@ fn registration_and_global_search() {
     assert_eq!(
         Module::ALL.map(|id| modules[id].is_enabled()),
         [
-            true, true, true, false, false, false, true, false, false, false
+            true, true, true, false, false, false, true, false, false, false, false
         ]
     );
     for (category, expected) in [
@@ -25,6 +25,7 @@ fn registration_and_global_search() {
                 Module::Notifcation,
                 Module::Lyrics,
                 Module::DynamicIsLand,
+                Module::HideRender,
             ],
         ),
         (Category::Other, &[]),

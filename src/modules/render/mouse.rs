@@ -1,6 +1,6 @@
 use crate::modules::events::Listeners;
-use crate::modules::{Category, ModuleBase, ModuleLifecycle};
-use crate::utility::{drawing_utility::Drawing, input_utility::poll_keys};
+use crate::modules::{Category, Module, ModuleBase, ModuleLifecycle, Render2D};
+use crate::utility::input_utility::poll_keys;
 use skia_safe::Rect;
 
 pub struct Mouse {
@@ -22,15 +22,13 @@ impl Mouse {
         poll_keys(&mut self.buttons, [1, 2])
     }
 
-    fn draw(&self, d: &Drawing, base: u32, accent: u32) {
+    fn draw(&self, e: &Render2D, base: u32) {
         for (i, label) in ["LMB", "RMB"].into_iter().enumerate() {
-            d.key(
-                label,
-                Rect::from_xywh(i as f32 * 69., -36., 65., 36.),
-                self.buttons[i],
-                base,
-                accent,
-            );
+            let bounds = Rect::from_xywh(i as f32 * 69., -36., 65., 36.);
+            e.component(Module::Mouse, i, bounds, || {
+                e.drawing
+                    .key(label, bounds, self.buttons[i], base, e.accent)
+            });
         }
     }
 }
@@ -42,10 +40,7 @@ impl ModuleLifecycle for Mouse {
                 *e.redraw |= m.mouse.tick();
                 16
             }),
-            hud: Some(|m, e| {
-                m.input
-                    .draw(e, |base| m.mouse.draw(e.drawing, base, e.accent))
-            }),
+            hud: Some(|m, e| m.input.draw(e, |base| m.mouse.draw(e, base))),
             ..Default::default()
         }
     }

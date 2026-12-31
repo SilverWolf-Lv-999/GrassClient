@@ -1,5 +1,6 @@
 mod crosshair;
 mod dynamic_island;
+mod hide_render;
 mod keystrokes;
 mod lyrics;
 mod mouse;
@@ -7,6 +8,7 @@ mod notifcation;
 
 pub use crosshair::Crosshair;
 pub(super) use dynamic_island::{DynamicIsLand, spectrum};
+pub(crate) use hide_render::HideRender;
 pub(super) use keystrokes::Keystrokes;
 pub use lyrics::Lyrics;
 pub(super) use mouse::Mouse;

@@ -1,9 +1,5 @@
 use crate::modules::events::Listeners;
-use crate::modules::{Category, ModuleBase, ModuleLifecycle};
-use crate::{
-    modules::{Module, ModulesManager},
-    utility::drawing_utility::Drawing,
-};
+use crate::modules::{Category, Module, ModuleBase, ModuleLifecycle, ModulesManager, Render2D};
 use skia_safe::Rect;
 use std::cell::OnceCell;
 
@@ -21,7 +17,8 @@ impl ArrayList {
         }
     }
 
-    fn draw(&self, d: &Drawing, modules: &ModulesManager, width: f32, accent: u32) {
+    fn draw(&self, e: &Render2D, modules: &ModulesManager) {
+        let (d, width, accent) = (e.drawing, e.width, e.accent);
         let rows = self.rows.get_or_init(|| {
             let mut rows: Vec<_> = Module::ALL
                 .into_iter()
@@ -37,12 +34,11 @@ impl ArrayList {
             if !module.is_enabled() {
                 continue;
             }
-            d.round(
-                Rect::from_xywh(width - w - 12., y, w, 28.),
-                0.,
-                accent & 0xc8ffffff,
-            );
-            d.text(module.name, width - 22., y + 14., 15., 0xff19191c, 1.);
+            let bounds = Rect::from_xywh(width - w - 12., y, w, 28.);
+            e.component(Module::ArrayList, id as usize, bounds, || {
+                d.round(bounds, 0., accent & 0xc8ffffff);
+                d.text(module.name, width - 22., y + 14., 15., 0xff19191c, 1.);
+            });
             y += 28.;
         }
     }
@@ -51,7 +47,7 @@ impl ArrayList {
 impl ModuleLifecycle for ArrayList {
     fn listeners(&self) -> Listeners {
         Listeners {
-            hud: Some(|m, e| m.arrayList.draw(e.drawing, m, e.width, e.accent)),
+            hud: Some(|m, e| m.arrayList.draw(e, m)),
             ..Default::default()
         }
     }

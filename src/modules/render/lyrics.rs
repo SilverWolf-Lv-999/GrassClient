@@ -1,6 +1,6 @@
 use crate::modules::{Category, ModuleBase, ModuleLifecycle};
 use crate::modules::{
-    Module, ModulesManager,
+    Module, ModulesManager, Render2D,
     events::{ClientTick, Listeners},
 };
 mod catalog;
@@ -11,7 +11,7 @@ mod source;
 mod tests;
 
 use crate::common::value::{BooleanValue, ColorValue, NumberValue};
-use crate::utility::drawing_utility::{Drawing, ink};
+use crate::utility::drawing_utility::ink;
 pub(super) use lines::Sheet;
 pub(super) use media::Command;
 use skia_safe::{BlurStyle, MaskFilter, TextBlob};
@@ -189,7 +189,8 @@ impl Lyrics {
         })
     }
 
-    fn draw(&self, d: &Drawing, width: f32, height: f32) {
+    fn draw(&self, e: &Render2D) {
+        let (d, width, height) = (e.drawing, e.width, e.height);
         let color = self.color.get();
         let opacity = (color >> 24) as f32 / 255.;
         if opacity == 0. {
@@ -268,51 +269,65 @@ impl Lyrics {
         canvas.save();
         canvas.translate((x * width, y * height - block * scale * 0.5));
         canvas.scale((scale, scale));
-        let single = line.words.len() == 1;
-        for (word, (blob, w, row, center)) in line.words.iter().zip(&layout.words) {
-            let age = (time - word.start) as f32;
-            if age < 0. {
-                break;
-            }
-            let duration = word.duration as f32;
-            let progress = (age / (duration * 0.48).clamp(45., 115.)).min(1.);
-            let accent = if timed {
-                (duration / 900.).min(1.)
-            } else {
-                (duration / 850.).min(0.45)
-            };
-            let tail = (1. - (age - duration).max(0.) / 300.).max(0.);
-            let pop = 0.75
-                + 0.25 * progress
-                + (0.22 + accent * 0.17) * (std::f32::consts::PI * progress).sin()
-                + accent * tail * progress * if single { 0.8 } else { 0.08 };
-            let alpha = 255. * fade * (0.68 + progress * 1.2).min(1.) * (0.78 + 0.22 * tail);
-            if alpha < 4. {
-                continue;
-            }
-            let stretch = if single {
-                pop
-            } else {
-                pop.min(1. + 3. / w.max(1.))
-            };
-            canvas.save();
-            canvas.translate((
-                center - layout.rows[*row] * 0.5,
-                *row as f32 * 13. + 4. + 3. * (1. - progress) - accent * tail,
-            ));
-            canvas.scale((stretch * 0.25, pop * 0.25));
-            paint(blob, w * 4., alpha);
-            canvas.restore();
-        }
-        if self.translation.get()
-            && fade > 0.025
-            && let Some((blob, w)) = &layout.translation
-        {
-            let small = 0.16_f32.min(width * 0.48 / (scale * w));
-            canvas.translate((0., block + 1. + 16. * small));
-            canvas.scale((small, small));
-            paint(blob, *w, 200. * fade);
-        }
+        let translation = layout
+            .translation
+            .as_ref()
+            .filter(|_| self.translation.get() && fade > 0.025)
+            .map(|(blob, w)| (blob, *w, 0.16_f32.min(width * 0.48 / (scale * w))));
+        let half = layout
+            .widest
+            .max(translation.map_or(0., |(_, w, small)| w * small))
+            * 0.5;
+        let bottom = block + translation.map_or(0., |(_, _, small)| 1. + 40. * small);
+        e.component(
+            Module::Lyrics,
+            0,
+            skia_safe::Rect::new(-half, 0., half, bottom),
+            || {
+                let single = line.words.len() == 1;
+                for (word, (blob, w, row, center)) in line.words.iter().zip(&layout.words) {
+                    let age = (time - word.start) as f32;
+                    if age < 0. {
+                        break;
+                    }
+                    let duration = word.duration as f32;
+                    let progress = (age / (duration * 0.48).clamp(45., 115.)).min(1.);
+                    let accent = if timed {
+                        (duration / 900.).min(1.)
+                    } else {
+                        (duration / 850.).min(0.45)
+                    };
+                    let tail = (1. - (age - duration).max(0.) / 300.).max(0.);
+                    let pop = 0.75
+                        + 0.25 * progress
+                        + (0.22 + accent * 0.17) * (std::f32::consts::PI * progress).sin()
+                        + accent * tail * progress * if single { 0.8 } else { 0.08 };
+                    let alpha =
+                        255. * fade * (0.68 + progress * 1.2).min(1.) * (0.78 + 0.22 * tail);
+                    if alpha < 4. {
+                        continue;
+                    }
+                    let stretch = if single {
+                        pop
+                    } else {
+                        pop.min(1. + 3. / w.max(1.))
+                    };
+                    canvas.save();
+                    canvas.translate((
+                        center - layout.rows[*row] * 0.5,
+                        *row as f32 * 13. + 4. + 3. * (1. - progress) - accent * tail,
+                    ));
+                    canvas.scale((stretch * 0.25, pop * 0.25));
+                    paint(blob, w * 4., alpha);
+                    canvas.restore();
+                }
+                if let Some((blob, w, small)) = translation {
+                    canvas.translate((0., block + 1. + 16. * small));
+                    canvas.scale((small, small));
+                    paint(blob, w, 200. * fade);
+                }
+            },
+        );
         canvas.restore();
     }
 }
@@ -321,7 +336,7 @@ impl ModuleLifecycle for Lyrics {
     fn listeners(&self) -> Listeners {
         Listeners {
             state_changed: Some(Self::sync_tracking),
-            hud: Some(|m, e| m.lyrics.draw(e.drawing, e.width, e.height)),
+            hud: Some(|m, e| m.lyrics.draw(e)),
             ..Default::default()
         }
     }
