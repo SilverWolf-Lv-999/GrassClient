@@ -1,6 +1,23 @@
 use super::*;
 
 #[test]
+fn spring_recoils_without_selecting_an_extra_card() {
+    let mut pager = Pager::default();
+    let start = Instant::now();
+    for (target, ms) in [(1, 0), (0, 400)] {
+        let now = start + Duration::from_millis(ms);
+        assert!(pager.advance(target, now));
+        assert!(pager.advance(target, now + Duration::from_millis(200)));
+        assert_eq!(pager.position, target as f32);
+        let overshoot =
+            (pager.visual_position() - target as f32) * if target == 0 { -1. } else { 1. };
+        assert!((0.03..0.08).contains(&overshoot));
+        assert!(!pager.advance(target, now + Duration::from_millis(310)));
+        assert_eq!(pager.visual_position(), target as f32);
+    }
+}
+
+#[test]
 fn horizontal_faces_join_at_the_same_edge_despite_different_sizes() {
     let source = Rect::from_wh(360., 46.);
     let notice = Rect::from_wh(448., 92.);
@@ -51,6 +68,7 @@ fn consecutive_flips_turn_left_and_change_faces_at_the_edge() {
             let projected = matrix.map_rect(face).0;
             match i {
                 0 | 22 => assert!(matrix.is_identity()),
+                20 => assert!(projected.width() < face.width() * 0.99),
                 4 => {
                     assert!(projected.width() > face.width() && projected.height() > face.height());
                     assert!(matrix.map_point((180., 23.)).x < 180.);

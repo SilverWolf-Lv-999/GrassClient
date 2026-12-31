@@ -43,8 +43,25 @@ impl DynamicIsLand {
         self.noti.get() && self.inbox.ready == Some(true)
     }
 
+    pub fn double_click(&mut self) {
+        self.blankFrom =
+            if self.blankFrom.is_none() || self.inbox.hovering || self.inbox.until.is_some() {
+                Some(self.flip.visible)
+            } else {
+                None
+            };
+        self.blankUntil = None;
+        self.inbox.hovering = false;
+        self.inbox.until = None;
+        self.inbox.wheel = 0;
+        self.dirty = true;
+    }
+
     pub fn scroll(&mut self, delta: i16) {
-        if !self.noti.get() || self.inbox.cards.len() < 2 {
+        if !self.noti.get()
+            || self.inbox.cards.len() < 2
+            || (self.blankFrom.is_some() && self.flip.visible != Page::Notice)
+        {
             return;
         }
         let inbox = &mut self.inbox;
@@ -82,13 +99,23 @@ impl DynamicIsLand {
 }
 
 impl Inbox {
-    pub fn update(&mut self, now: Instant, hovered: bool, dirty: &mut bool) -> bool {
-        let source = self.source.get_or_insert_with(notifications::listen);
+    pub(super) fn schedule_close(&mut self, now: Instant) {
+        self.until.get_or_insert(now + Duration::from_millis(1300));
+    }
+
+    pub fn update(&mut self, now: Instant, hovered: bool, blank: bool, dirty: &mut bool) -> bool {
+        self.until = self.until.filter(|&end| now < end);
+        let hovered = hovered && (!blank || self.hovering || self.until.is_some());
         if hovered != self.hovering {
             self.hovering = hovered;
-            self.until = (!hovered).then_some(now + Duration::from_millis(1300));
+            if hovered {
+                self.until = None;
+            } else {
+                self.schedule_close(now);
+            }
             self.wheel = 0;
         }
+        let source = self.source.get_or_insert_with(notifications::listen);
         for event in source.events.try_iter() {
             *dirty = true;
             match event {
@@ -102,7 +129,7 @@ impl Inbox {
                     }
                 }
                 Event::Message(card) => {
-                    let opening = !hovered && self.until.is_none_or(|end| now >= end);
+                    let opening = !hovered && self.until.is_none();
                     if self.cards.len() == 1 {
                         self.cards[0].lines.take();
                     }
@@ -134,7 +161,7 @@ impl Inbox {
                 }
             }
         }
-        hovered || self.until.is_some_and(|end| now < end)
+        hovered || self.until.is_some()
     }
 }
 

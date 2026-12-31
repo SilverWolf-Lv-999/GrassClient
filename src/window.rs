@@ -63,18 +63,22 @@ pub fn run() -> Result<()> {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let instance = GetModuleHandleW(None)?.into();
         let class = w!("GrassClient.Window");
+        let island_class = w!("GrassClient.Island");
         let icon = LoadIconW(Some(instance), PCWSTR(std::ptr::without_provenance(1)))?;
-        ensure!(
-            RegisterClassW(&WNDCLASSW {
-                hInstance: instance,
-                hIcon: icon,
-                lpszClassName: class,
-                lpfnWndProc: Some(procedure),
-                hCursor: LoadCursorW(None, IDC_ARROW)?,
-                ..Default::default()
-            }) != 0,
-            "Window registration failed"
-        );
+        for (name, style) in [(class, Default::default()), (island_class, CS_DBLCLKS)] {
+            ensure!(
+                RegisterClassW(&WNDCLASSW {
+                    style,
+                    hInstance: instance,
+                    hIcon: icon,
+                    lpszClassName: name,
+                    lpfnWndProc: Some(procedure),
+                    hCursor: LoadCursorW(None, IDC_ARROW)?,
+                    ..Default::default()
+                }) != 0,
+                "Window registration failed"
+            );
+        }
         let mut graphics = Graphics::new()?;
         let fonts = Fonts::load()?;
         let style = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST;
@@ -93,7 +97,7 @@ pub fn run() -> Result<()> {
             None,
         )?;
         SetLayeredWindowAttributes(hud, COLORREF(0), 255, LWA_ALPHA)?;
-        let mut island = IslandWindow::new(class, instance)?;
+        let mut island = IslandWindow::new(island_class, instance)?;
         let gui = CreateWindowExW(
             style | WS_EX_TOOLWINDOW,
             class,
@@ -248,7 +252,7 @@ pub fn run() -> Result<()> {
                             ui.modules.island.scroll((wp >> 16) as i16);
                         }
                         WM_MOUSEMOVE | WM_MOUSELEAVE | WM_LBUTTONDOWN | WM_LBUTTONUP
-                        | WM_RBUTTONDOWN | WM_RBUTTONUP
+                        | WM_LBUTTONDBLCLK | WM_RBUTTONDOWN | WM_RBUTTONDBLCLK | WM_RBUTTONUP
                             if message.hwnd == island.hwnd =>
                         {
                             island.mouse(&mut ui, message.message);

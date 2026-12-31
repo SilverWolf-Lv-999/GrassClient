@@ -33,6 +33,7 @@ enum Page {
     Idle,
     Music,
     Notice,
+    Blank,
 }
 
 impl Page {
@@ -41,10 +42,12 @@ impl Page {
             Self::Music => (360., 46.),
             Self::Idle => (170., 36.),
             Self::Notice => (448., 92.),
+            Self::Blank => (480., 124.),
         }
     }
 }
 
+#[allow(non_snake_case)]
 pub struct DynamicIsLand {
     pub(in crate::modules) base: ModuleBase,
     pub noti: BooleanValue,
@@ -52,6 +55,8 @@ pub struct DynamicIsLand {
     pub dirty: bool,
     pub hovered: bool,
     pub pressed: bool,
+    blankFrom: Option<Page>,
+    blankUntil: Option<Instant>,
     title: Option<Arc<str>>,
     url: Option<Arc<str>>,
     cover: Arc<OnceLock<Image>>,
@@ -73,6 +78,8 @@ impl DynamicIsLand {
             dirty: Default::default(),
             hovered: Default::default(),
             pressed: Default::default(),
+            blankFrom: None,
+            blankUntil: None,
             title: Default::default(),
             url: Default::default(),
             cover: Default::default(),
@@ -83,40 +90,71 @@ impl DynamicIsLand {
         }
     }
 
-    pub(super) fn showing_notifications(&self) -> bool {
-        self.flip.visible == Page::Notice
+    pub(super) fn showing_music(&self) -> bool {
+        self.flip.visible == Page::Music
+    }
+
+    pub fn pointer(&mut self, hovered: bool, pressed: bool) {
+        self.dirty |= (self.hovered, self.pressed) != (hovered, pressed);
+        self.hovered = hovered;
+        self.pressed = pressed;
+        if hovered {
+            self.blankUntil = None;
+        }
     }
 
     pub fn tick(&mut self, lyrics: &Lyrics, now: Instant) -> bool {
+        if self.hovered {
+            self.blankUntil = None;
+        } else if let Some(previous) = self.blankFrom {
+            let deadline = self
+                .blankUntil
+                .get_or_insert_with(|| now + Duration::from_millis(1500));
+            if now >= *deadline {
+                self.blankFrom = None;
+                self.blankUntil = None;
+                if previous == Page::Notice && self.noti.get() {
+                    self.inbox.schedule_close(now);
+                }
+            }
+        }
         let playing = lyrics.playing();
-        let base = if playing.is_some() {
+        let blank = self.blankFrom.is_some();
+        let base = if blank {
+            Page::Blank
+        } else if playing.is_some() {
             Page::Music
         } else {
             Page::Idle
         };
-        let target = if self.noti.get() && self.inbox.update(now, self.hovered, &mut self.dirty) {
-            Page::Notice
-        } else {
-            if !self.noti.get() && self.inbox.source.is_some() {
-                self.inbox = Default::default();
-                self.flip
-                    .flip_to(base, now, Duration::ZERO, Direction::Left);
-                self.dirty = true;
-            }
-            base
-        };
+        let target =
+            if self.noti.get() && self.inbox.update(now, self.hovered, blank, &mut self.dirty) {
+                Page::Notice
+            } else {
+                if !self.noti.get() && self.inbox.source.is_some() {
+                    self.inbox = Default::default();
+                    if self.flip.blend(Page::Notice).1 > 0. {
+                        self.flip
+                            .flip_to(base, now, Duration::ZERO, Direction::Left);
+                    }
+                    self.dirty = true;
+                }
+                base
+            };
         let (turn, ms) = match (self.flip.visible, target) {
             (_, Page::Notice) => (Direction::Right, 380),
             (Page::Notice, _) => (Direction::Left, 380),
+            (_, Page::Blank) => (Direction::Right, 420),
+            (Page::Blank, _) => (Direction::Left, 420),
             _ => (Direction::Left, 440),
         };
         let turning = self
             .flip
             .flip_to(target, now, Duration::from_millis(ms), turn);
-        let previous = self.inbox.pager.position;
+        let previous = self.inbox.pager.visual_position();
         let paging = self.inbox.pager.advance(self.inbox.index, now);
         let moving = turning || paging;
-        self.dirty |= turning || previous != self.inbox.pager.position;
+        self.dirty |= turning || previous != self.inbox.pager.visual_position();
         let Some(track) = playing else {
             self.levels = None;
             return moving;
@@ -139,16 +177,35 @@ impl DynamicIsLand {
         moving
     }
 
-    pub fn frame(&self, width: f32) -> (Rect, Matrix) {
+    fn panels(&self) -> (Page, Page, f32) {
         let (base, t) = self.flip.blend(Page::Notice);
+        if t > 0. {
+            return (base, Page::Notice, t);
+        }
+        let (base, t) = self.flip.blend(Page::Blank);
+        (base, Page::Blank, t)
+    }
+
+    pub fn frame(&self, width: f32) -> (Rect, Matrix) {
+        let (base, expanded, t) = self.panels();
         let (w, h) = base.size();
-        let (expanded_width, expanded_height) = Page::Notice.size();
+        let (expanded_width, expanded_height) = expanded.size();
         let lift = 4. * t * (1. - t);
         let w = w + (expanded_width - w) * t + 12. * lift;
         let h = h + (expanded_height - h) * t + 5. * lift;
         let face = Rect::from_xywh((width - w) * 0.5, 30., w, h);
         let transform = if t > 0. {
-            Matrix::translate((6. * lift, -lift))
+            let bounce = self.flip.rebound()
+                * if self.flip.visible == expanded {
+                    0.05
+                } else {
+                    -0.035
+                };
+            let mut matrix = Matrix::scale((1. + bounce, 1. + bounce));
+            matrix
+                .pre_translate((-face.center_x(), -face.center_y()))
+                .post_translate((face.center_x() + 6. * lift, face.center_y() - lift));
+            matrix
         } else {
             self.flip.transform(face)
         };
@@ -156,7 +213,8 @@ impl DynamicIsLand {
     }
 
     fn draw(&self, d: &Drawing, bounds: Rect, lyrics: &Lyrics, accent: u32) {
-        let (base, t) = self.flip.blend(Page::Notice);
+        let (base, expanded, t) = self.panels();
+        let notice = self.flip.blend(Page::Notice).1;
         for i in (1..=self.depth()).rev() {
             let (rect, radius) = self.layer(bounds, i);
             d.round(rect, radius, if i == 1 { 0xff19191e } else { 0xff101014 });
@@ -165,7 +223,7 @@ impl DynamicIsLand {
         let shade = |from: u32, to: u32| {
             let a = Color4f::from(from);
             let b = Color4f::from(to);
-            let mix = |x: f32, y: f32| x + (y - x) * t;
+            let mix = |x: f32, y: f32| x + (y - x) * notice;
             Color4f::new(mix(a.r, b.r), mix(a.g, b.g), mix(a.b, b.b), 1.)
         };
         d.gradient(
@@ -174,9 +232,13 @@ impl DynamicIsLand {
             true,
             &[shade(0xff101014, 0xff292930), shade(0xff08080a, 0xff1d1d23)],
         );
-        if self.hovered && t < 1. {
+        if self.hovered && notice < 1. {
             let alpha = if self.pressed { 34. } else { 14. };
-            d.round(bounds, radius, (((1. - t) * alpha) as u32) << 24 | 0xffffff);
+            d.round(
+                bounds,
+                radius,
+                (((1. - notice) * alpha) as u32) << 24 | 0xffffff,
+            );
         }
         let canvas = d.canvas;
         if t == 0. {
@@ -188,13 +250,15 @@ impl DynamicIsLand {
         canvas.save();
         canvas.clip_rrect(RRect::new_rect_xy(bounds, radius, radius), None, true);
         if t == 1. {
-            self.draw_inbox(d, bounds, accent);
+            if expanded == Page::Notice {
+                self.draw_inbox(d, bounds, accent);
+            }
             canvas.restore();
             return;
         }
-        for (page, offset) in [(base, t), (Page::Notice, t - 1.)] {
+        for (page, offset) in [(base, t), (expanded, t - 1.)] {
             let opacity = (1. - offset * offset).powi(3);
-            if page == Page::Idle || opacity < 1. / 255. {
+            if matches!(page, Page::Idle | Page::Blank) || opacity < 1. / 255. {
                 continue;
             }
             let (w, h) = page.size();
@@ -286,6 +350,8 @@ impl ModuleLifecycle for DynamicIsLand {
             tick: Some(|m, e| {
                 if m.island.tick(&m.lyrics, e.now) {
                     1
+                } else if let Some(deadline) = m.island.blankUntil {
+                    deadline.saturating_duration_since(e.now).as_millis().max(1) as u32
                 } else {
                     u32::MAX
                 }
@@ -300,6 +366,8 @@ impl ModuleLifecycle for DynamicIsLand {
         self.dirty = false;
         self.hovered = false;
         self.pressed = false;
+        self.blankFrom = None;
+        self.blankUntil = None;
         self.title = None;
         self.url = None;
         self.cover = Default::default();

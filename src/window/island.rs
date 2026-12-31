@@ -80,13 +80,15 @@ impl IslandWindow {
             }
         }
         let pressed = match message {
-            WM_LBUTTONDOWN | WM_RBUTTONDOWN => true,
+            WM_LBUTTONDBLCLK => {
+                island.double_click();
+                true
+            }
+            WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_RBUTTONDBLCLK => true,
             WM_MOUSEMOVE => island.pressed,
             _ => false,
         };
-        island.dirty |= (island.hovered, island.pressed) != (hovered, pressed);
-        island.hovered = hovered;
-        island.pressed = pressed;
+        island.pointer(hovered, pressed);
     }
 
     pub fn update(
@@ -144,9 +146,9 @@ impl IslandWindow {
                     let (rect, radius) = island.layer(face, index);
                     let x = |v: f32| ((v - stage.left) * scale).round() as i32;
                     let y = |v: f32| ((v - stage.top) * scale).round() as i32;
-                    if transform.is_translate() {
+                    if transform.is_scale_translate() {
                         let rect = transform.map_rect(rect).0;
-                        let diameter = (radius * scale * 2.).round() as i32;
+                        let diameter = (radius * scale * transform.scale_x() * 2.).round() as i32;
                         return CreateRoundRectRgn(
                             x(rect.left),
                             y(rect.top),

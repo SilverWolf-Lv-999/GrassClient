@@ -17,6 +17,7 @@ fn island_handles_input_only_inside_the_visible_capsule() -> Result<()> {
         let class = w!("GrassClient.IslandTest");
         assert_ne!(
             RegisterClassW(&WNDCLASSW {
+                style: CS_DBLCLKS,
                 hInstance: instance,
                 lpszClassName: class,
                 lpfnWndProc: Some(crate::window::procedure),
@@ -62,8 +63,35 @@ fn island_handles_input_only_inside_the_visible_capsule() -> Result<()> {
         assert!(ui.modules.island.pressed);
         island.mouse(&mut ui, WM_LBUTTONUP);
         assert!(!ui.modules.island.pressed);
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        island.mouse(&mut ui, WM_RBUTTONDBLCLK);
+        island.mouse(&mut ui, WM_RBUTTONUP);
+        assert!(!ui.modules.island.tick(&ui.modules.lyrics, start));
+        for ms in [0, 500] {
+            island.mouse(&mut ui, WM_LBUTTONDBLCLK);
+            assert!(ui.modules.island.pressed);
+            island.mouse(&mut ui, WM_LBUTTONUP);
+            assert!(ui.modules.island.tick(&ui.modules.lyrics, at(ms)));
+            assert!(!ui.modules.island.tick(&ui.modules.lyrics, at(ms + 420)));
+            island.update(&mut ui, &mut graphics, &fonts, 960, 1.)?;
+            assert_eq!(hit(480, 145), ms == 0);
+            assert!(!hit(480, 160));
+        }
+        island.mouse(&mut ui, WM_LBUTTONDBLCLK);
+        island.mouse(&mut ui, WM_LBUTTONUP);
+        ui.modules.island.tick(&ui.modules.lyrics, at(1000));
+        ui.modules.island.tick(&ui.modules.lyrics, at(1420));
+        island.update(&mut ui, &mut graphics, &fonts, 960, 1.)?;
+        assert!(hit(480, 145));
         island.mouse(&mut ui, crate::window::WM_MOUSELEAVE);
         assert!(!ui.modules.island.hovered);
+        ui.modules.island.tick(&ui.modules.lyrics, at(1500));
+        assert!(!ui.modules.island.tick(&ui.modules.lyrics, at(2999)));
+        assert!(ui.modules.island.tick(&ui.modules.lyrics, at(3000)));
+        ui.modules.island.tick(&ui.modules.lyrics, at(3420));
+        island.update(&mut ui, &mut graphics, &fonts, 960, 1.)?;
+        assert!(hit(480, 48) && !hit(480, 145));
         assert_eq!(ui.pointer, pointer);
         ui.modules.lyrics.sample_text(true);
         ui.modules.post_tick(&mut ui.redrawHud);

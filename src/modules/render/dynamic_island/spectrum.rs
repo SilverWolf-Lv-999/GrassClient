@@ -1,9 +1,9 @@
-use crate::utility::sound_utility::media_thread;
+use crate::utility::{animation_utility::spring, sound_utility::media_thread};
 use std::{
     f32::consts::TAU,
     sync::{Arc, Mutex, Weak},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use windows::{
     Win32::{
@@ -74,6 +74,8 @@ fn capture(target: &Weak<Levels>) -> Result<()> {
         let stream: IAudioCaptureClient = client.GetService()?;
         client.Start()?;
         let mut bands = [70., 160., 350., 760., 1600., 3400., 7200.].map(Band::new);
+        let mut velocities = [0.; 7];
+        let mut previous = Instant::now();
         while target.strong_count() != 0 {
             thread::sleep(Duration::from_millis(16));
             let mut power = [0.; 7];
@@ -94,11 +96,15 @@ fn capture(target: &Weak<Levels>) -> Result<()> {
             let Some(target) = target.upgrade() else {
                 break;
             };
+            let now = Instant::now();
+            let elapsed = (now - previous).as_secs_f32().min(0.1);
+            previous = now;
             let mut levels = target.lock().unwrap();
             for (i, level) in levels.iter_mut().enumerate() {
                 let rms = (power[i] / count.max(1) as f32).sqrt();
                 let next = (rms * (5. + i as f32 * 1.8)).sqrt().min(1.);
-                *level += (next - *level) * if next > *level { 0.72 } else { 0.16 };
+                let speed = if next > *level { 4. } else { 2. };
+                *level = spring(*level, &mut velocities[i], next, elapsed * speed).clamp(0., 1.);
             }
         }
         client.Stop()

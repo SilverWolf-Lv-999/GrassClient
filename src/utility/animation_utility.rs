@@ -78,6 +78,11 @@ impl<T: Copy + PartialEq> Flip<T> {
         }
     }
 
+    pub fn rebound(&self) -> f32 {
+        let t = (self.phase.abs() / 0.24).min(1.);
+        (4. * t * (1. - t)).powi(2)
+    }
+
     pub fn transform(&self, face: Rect) -> Matrix {
         if self.phase == 0. {
             return Matrix::default();
@@ -88,7 +93,7 @@ impl<T: Copy + PartialEq> Flip<T> {
         if matches!(self.direction, Direction::Right) {
             sin = -sin;
         }
-        let zoom = 1. + 0.18 * (PI * t).sin();
+        let zoom = 1. + 0.18 * (PI * t).sin() - 0.095 * self.rebound();
         let compressed = (cos * zoom).max(2. / face.width());
         let perspective = -0.32 * sin / face.width();
         let shift = -0.2 * face.width() * sin * cos;
@@ -121,16 +126,33 @@ pub fn horizontal_face(source: Rect, bounds: Rect, offset: f32) -> Matrix {
     matrix
 }
 
+pub fn spring(mut value: f32, velocity: &mut f32, goal: f32, mut elapsed: f32) -> f32 {
+    while elapsed > 0. {
+        let dt = elapsed.min(1. / 240.);
+        let acceleration = ((goal - value) * 1500. - *velocity * 52.).clamp(-110., 110.);
+        *velocity = (*velocity + acceleration * dt).clamp(-8., 8.);
+        value += *velocity * dt;
+        elapsed -= dt;
+    }
+    value
+}
+
 #[derive(Default)]
 pub struct Pager {
     pub position: f32,
+    recoil: f32,
     velocity: f32,
     last: Option<Instant>,
 }
 
 impl Pager {
+    pub fn visual_position(&self) -> f32 {
+        self.position + self.recoil
+    }
+
     pub fn settle(&mut self, index: usize) {
         self.position = index as f32;
+        self.recoil = 0.;
         self.velocity = 0.;
         self.last = None;
     }
@@ -139,22 +161,20 @@ impl Pager {
         if self.last.is_none() && self.position == target as f32 {
             return false;
         }
-        let mut elapsed = self
+        let elapsed = self
             .last
             .map_or(0., |last| now.saturating_duration_since(last).as_secs_f32());
         if elapsed > 0.5 {
             self.settle(target);
             return false;
         }
-        while elapsed > 0. {
-            let dt = elapsed.min(1. / 240.);
-            let distance = target as f32 - self.position;
-            let acceleration = (distance * 841. - self.velocity * 50.).clamp(-110., 110.);
-            self.velocity = (self.velocity + acceleration * dt).clamp(-8., 8.);
-            self.position += self.velocity * dt;
-            elapsed -= dt;
-        }
-        if (target as f32 - self.position).abs() < 0.002 && self.velocity.abs() < 0.1 {
+        let goal = target as f32;
+        let x = spring(self.visual_position(), &mut self.velocity, goal, elapsed);
+        let low = self.position.floor().min(goal);
+        let high = self.position.ceil().max(goal);
+        self.position = x.clamp(low, high);
+        self.recoil = x - self.position;
+        if (goal - x).abs() < 0.003 && self.velocity.abs() < 0.1 {
             self.settle(target);
             return false;
         }
@@ -163,7 +183,7 @@ impl Pager {
     }
 
     pub fn transform(&self, face: Rect, index: usize) -> Matrix {
-        let offset = index as f32 - self.position;
+        let offset = index as f32 - self.visual_position();
         if offset == 0. {
             return Matrix::default();
         }
