@@ -7,13 +7,15 @@ use windows::{
         GlobalSystemMediaTransportControlsSessionMediaProperties as Properties,
         GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
     },
+    Media::MediaPlaybackAutoRepeatMode as Repeat,
     Win32::{
-        Foundation::{CloseHandle, HWND, LPARAM, RECT},
+        Foundation::{CloseHandle, HWND, LPARAM, RECT, WPARAM},
         System::Threading::{
             OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
         },
         UI::WindowsAndMessaging::{
-            EnumWindows, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
+            EnumWindows, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, PostMessageW,
+            WM_APPCOMMAND,
         },
     },
     core::{BOOL, PWSTR},
@@ -26,11 +28,21 @@ pub(super) fn wall_time() -> i64 {
         .as_millis() as i64
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::modules::render) enum Command {
+    Toggle,
+    Previous,
+    Next,
+    Repeat,
+    Seek(i64),
+}
+
 pub(super) struct Playback {
     pub song: Song,
     pub properties: Option<Properties>,
     pub position: Option<i64>,
     pub playing: bool,
+    pub repeat: bool,
 }
 
 #[derive(Default)]
@@ -41,6 +53,8 @@ pub(super) struct Player {
     window: Option<HWND>,
     nextSession: Option<Instant>,
     nextWindow: Option<Instant>,
+    previousMode: Option<Repeat>,
+    pub localRepeat: bool,
 }
 
 fn cloud_music(name: &str) -> bool {
@@ -49,6 +63,68 @@ fn cloud_music(name: &str) -> bool {
 }
 
 impl Player {
+    pub fn control(&mut self, command: Command) {
+        let Some(session) = &self.session else {
+            if let Some(window) = self.window {
+                let code = match command {
+                    Command::Next => 11,
+                    Command::Previous => 12,
+                    Command::Toggle => 14,
+                    _ => return,
+                };
+                unsafe {
+                    let _ = PostMessageW(
+                        Some(window),
+                        WM_APPCOMMAND,
+                        WPARAM(window.0 as usize),
+                        LPARAM(code << 16),
+                    );
+                }
+            }
+            return;
+        };
+        let request = match command {
+            Command::Toggle => match session.GetPlaybackInfo().and_then(|v| v.PlaybackStatus()) {
+                Ok(Status::Playing) => session.TryPauseAsync(),
+                Ok(Status::Paused) => session.TryPlayAsync(),
+                _ => session.TryTogglePlayPauseAsync(),
+            },
+            Command::Previous => session.TrySkipPreviousAsync(),
+            Command::Next => session.TrySkipNextAsync(),
+            Command::Seek(ms) => session.TryChangePlaybackPositionAsync(ms.saturating_mul(10000)),
+            Command::Repeat => {
+                if self.localRepeat {
+                    self.localRepeat = false;
+                    return;
+                }
+                let Ok(info) = session.GetPlaybackInfo() else {
+                    return;
+                };
+                let current = info
+                    .AutoRepeatMode()
+                    .and_then(|v| v.Value())
+                    .unwrap_or(Repeat::None);
+                let next = if current == Repeat::Track {
+                    self.previousMode.take().unwrap_or(Repeat::None)
+                } else {
+                    self.previousMode = Some(current);
+                    Repeat::Track
+                };
+                let changed = info
+                    .Controls()
+                    .and_then(|c| c.IsRepeatEnabled())
+                    .unwrap_or(false)
+                    && session
+                        .TryChangeAutoRepeatModeAsync(next)
+                        .and_then(|op| op.join())
+                        .unwrap_or(false);
+                self.localRepeat = !changed && next == Repeat::Track;
+                return;
+            }
+        };
+        let _ = request.and_then(|op| op.join());
+    }
+
     fn media(&mut self) -> Option<Playback> {
         let now = Instant::now();
         if self.nextSession.is_none_or(|t| now >= t) {
@@ -82,7 +158,8 @@ impl Player {
             }
         }
         let session = self.session.as_ref()?;
-        let playing = match session.GetPlaybackInfo().ok()?.PlaybackStatus().ok()? {
+        let info = session.GetPlaybackInfo().ok()?;
+        let playing = match info.PlaybackStatus().ok()? {
             Status::Playing => true,
             Status::Paused => false,
             _ => return None,
@@ -115,7 +192,27 @@ impl Player {
                 }
             }
         }
+        let repeat = info.AutoRepeatMode().and_then(|v| v.Value()).ok() == Some(Repeat::Track);
+        if repeat {
+            self.localRepeat = false;
+        }
+        if self.localRepeat
+            && playing
+            && duration > 1000
+            && position.is_some_and(|ms| (duration - 180..=duration + 150).contains(&ms))
+            && info
+                .Controls()
+                .and_then(|c| c.IsPlaybackPositionEnabled())
+                .unwrap_or(false)
+            && session
+                .TryChangePlaybackPositionAsync(0)
+                .and_then(|op| op.join())
+                .unwrap_or(false)
+        {
+            position = Some(0);
+        }
         Some(Playback {
+            repeat: repeat || self.localRepeat,
             song: Song {
                 title,
                 artist,
@@ -132,10 +229,14 @@ impl Player {
         if let Some(media) = self.media() {
             return Some(media);
         }
+        self.session = None;
+        self.localRepeat = false;
+        self.previousMode = None;
         if let Some(hwnd) = self.window
             && let Some(song) = window_song(hwnd, catalog)
         {
             return Some(Playback {
+                repeat: false,
                 song,
                 properties: None,
                 position: None,
@@ -159,6 +260,7 @@ impl Player {
         let (hwnd, song) = search.result?;
         self.window = Some(hwnd);
         Some(Playback {
+            repeat: false,
             song,
             properties: None,
             position: None,

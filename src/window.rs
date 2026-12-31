@@ -259,11 +259,18 @@ pub fn run() -> Result<()> {
                         WM_MOUSEWHEEL if message.hwnd == island.hwnd => {
                             ui.modules.island.scroll((wp >> 16) as i16);
                         }
+                        WM_MOUSEHWHEEL if message.hwnd == island.hwnd => {
+                            ui.modules
+                                .island
+                                .scroll_horizontal(i32::from((wp >> 16) as i16));
+                        }
                         WM_MOUSEMOVE | WM_MOUSELEAVE | WM_LBUTTONDOWN | WM_LBUTTONUP
                         | WM_LBUTTONDBLCLK | WM_RBUTTONDOWN | WM_RBUTTONDBLCLK | WM_RBUTTONUP
                             if message.hwnd == island.hwnd =>
                         {
-                            island.mouse(&mut ui, message.message);
+                            let point =
+                                (lp as i16 as f32 / scale, (lp >> 16) as i16 as f32 / scale);
+                            island.mouse(&mut ui, message.message, point);
                         }
                         WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_RBUTTONDOWN if message.hwnd == gui => {
                             ui.pointer = Point::new(
@@ -364,7 +371,11 @@ pub fn run() -> Result<()> {
                         shown = false;
                     }
                 }
+                let dragging = island.poll_drag(&mut ui);
                 let mut wait = ui.modules.post_tick(&mut ui.redrawHud);
+                if dragging {
+                    wait = wait.min(80);
+                }
                 if ui.visible
                     && ui.detail == Some(Module::WebProtect)
                     && ui.modules[Module::WebProtect].is_enabled()

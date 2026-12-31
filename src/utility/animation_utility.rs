@@ -66,6 +66,21 @@ impl<T: Copy + PartialEq> Flip<T> {
         moving
     }
 
+    pub fn turn_to(&mut self, target: T, now: Instant, duration: Duration) -> bool
+    where
+        T: Ord,
+    {
+        if self.phase > 0. && target.cmp(&self.visible) == self.other.cmp(&self.visible) {
+            self.other = target;
+        }
+        let direction = if target > self.visible {
+            Direction::Left
+        } else {
+            Direction::Right
+        };
+        self.flip_to(target, now, duration, direction)
+    }
+
     pub fn blend(&self, page: T) -> (T, f32) {
         let t = self.phase.abs();
         let eased = t * t * (3. - 2. * t);
@@ -78,12 +93,23 @@ impl<T: Copy + PartialEq> Flip<T> {
         }
     }
 
-    pub fn rebound(&self) -> f32 {
+    fn rebound(&self) -> f32 {
         let t = (self.phase.abs() / 0.24).min(1.);
         (4. * t * (1. - t)).powi(2)
     }
 
     pub fn transform(&self, face: Rect) -> Matrix {
+        let zoom = 1. + 0.18 * (PI * self.phase.abs()).sin() - 0.095 * self.rebound();
+        self.project(face, zoom, 0.32)
+    }
+
+    pub fn panel_transform(&self, face: Rect) -> Matrix {
+        let strength = (174. / face.height()).min(1.);
+        let zoom = 1. + strength * (0.08 * (PI * self.phase.abs()).sin() + 0.055 * self.rebound());
+        self.project(face, zoom, 0.32 * strength)
+    }
+
+    fn project(&self, face: Rect, zoom: f32, depth: f32) -> Matrix {
         if self.phase == 0. {
             return Matrix::default();
         }
@@ -93,9 +119,8 @@ impl<T: Copy + PartialEq> Flip<T> {
         if matches!(self.direction, Direction::Right) {
             sin = -sin;
         }
-        let zoom = 1. + 0.18 * (PI * t).sin() - 0.095 * self.rebound();
         let compressed = (cos * zoom).max(2. / face.width());
-        let perspective = -0.32 * sin / face.width();
+        let perspective = -depth * sin / face.width();
         let shift = -0.2 * face.width() * sin * cos;
         let mut matrix = Matrix::new_all(compressed, 0., 0., 0., zoom, 0., perspective, 0., 1.);
         matrix
@@ -103,27 +128,6 @@ impl<T: Copy + PartialEq> Flip<T> {
             .post_translate((face.center_x() + shift, face.center_y()));
         matrix
     }
-}
-
-pub fn horizontal_face(source: Rect, bounds: Rect, offset: f32) -> Matrix {
-    let fraction = 1. - offset.abs();
-    let tilt = offset * fraction * 0.28;
-    let half = bounds.width() * 0.5;
-    let mut matrix = Matrix::new_all(
-        (fraction + offset * tilt) * bounds.width() / source.width(),
-        0.,
-        (offset + fraction * tilt) * half,
-        0.,
-        bounds.height() / source.height(),
-        0.,
-        2. * tilt / source.width(),
-        0.,
-        1.,
-    );
-    matrix
-        .pre_translate((-source.center_x(), -source.center_y()))
-        .post_translate((bounds.center_x(), bounds.center_y()));
-    matrix
 }
 
 pub fn spring(mut value: f32, velocity: &mut f32, goal: f32, mut elapsed: f32) -> f32 {
@@ -137,8 +141,18 @@ pub fn spring(mut value: f32, velocity: &mut f32, goal: f32, mut elapsed: f32) -
     value
 }
 
+pub fn spring_step(value: f32, velocity: &mut f32, goal: f32, elapsed: f32) -> Option<f32> {
+    if elapsed > 0.5 {
+        return None;
+    }
+    let next = spring(value, velocity, goal, elapsed);
+    ((goal - next).abs() >= 0.003 || velocity.abs() >= 0.1).then_some(next)
+}
+
 #[derive(Default)]
 pub struct Pager {
+    pub index: usize,
+    pub wheel: i32,
     pub position: f32,
     recoil: f32,
     velocity: f32,
@@ -146,38 +160,51 @@ pub struct Pager {
 }
 
 impl Pager {
+    pub fn scroll(&mut self, delta: i32, count: usize) {
+        self.wheel += delta;
+        let steps = self.wheel / 120;
+        self.wheel %= 120;
+        let origin = if steps < 0 && self.index as f32 > self.position + 1. {
+            self.position.ceil() as usize
+        } else if steps > 0 && (self.index as f32) < self.position - 1. {
+            self.position.floor() as usize
+        } else {
+            self.index
+        };
+        self.index = origin
+            .saturating_add_signed(steps as isize)
+            .min(count.saturating_sub(1));
+    }
+
     pub fn visual_position(&self) -> f32 {
         self.position + self.recoil
     }
 
     pub fn settle(&mut self, index: usize) {
+        self.index = index;
         self.position = index as f32;
         self.recoil = 0.;
         self.velocity = 0.;
         self.last = None;
     }
 
-    pub fn advance(&mut self, target: usize, now: Instant) -> bool {
+    pub fn advance(&mut self, now: Instant) -> bool {
+        let target = self.index;
         if self.last.is_none() && self.position == target as f32 {
             return false;
         }
         let elapsed = self
             .last
             .map_or(0., |last| now.saturating_duration_since(last).as_secs_f32());
-        if elapsed > 0.5 {
+        let goal = target as f32;
+        let Some(x) = spring_step(self.visual_position(), &mut self.velocity, goal, elapsed) else {
             self.settle(target);
             return false;
-        }
-        let goal = target as f32;
-        let x = spring(self.visual_position(), &mut self.velocity, goal, elapsed);
+        };
         let low = self.position.floor().min(goal);
         let high = self.position.ceil().max(goal);
         self.position = x.clamp(low, high);
         self.recoil = x - self.position;
-        if (goal - x).abs() < 0.003 && self.velocity.abs() < 0.1 {
-            self.settle(target);
-            return false;
-        }
         self.last = Some(now);
         true
     }

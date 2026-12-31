@@ -13,6 +13,7 @@ dependencies = [
  "skia-safe",
  "tempfile",
  "windows",
+ "windows-core",
  "winreg",
 ]
 

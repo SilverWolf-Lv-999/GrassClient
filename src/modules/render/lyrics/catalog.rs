@@ -10,7 +10,7 @@ use std::{
 };
 
 #[derive(Clone, Default, PartialEq, Eq)]
-pub(super) struct Song {
+pub(in crate::modules::render) struct Song {
     pub title: String,
     pub artist: String,
     pub id: i64,
@@ -96,7 +96,8 @@ impl Song {
 #[derive(Default)]
 #[allow(non_snake_case)]
 pub(super) struct Catalog {
-    pub songs: HashMap<String, Vec<Song>>,
+    pub songs: HashMap<String, Vec<usize>>,
+    pub queue: Arc<[Song]>,
     pub history: PathBuf,
     playlist: PathBuf,
     modified: Option<SystemTime>,
@@ -132,11 +133,15 @@ impl Catalog {
             return false;
         };
         self.songs.clear();
-        for song in list.iter().filter_map(|v| Song::parse(&v["track"])) {
+        self.queue = list
+            .iter()
+            .filter_map(|v| Song::parse(&v["track"]))
+            .collect();
+        for (index, song) in self.queue.iter().enumerate() {
             self.songs
                 .entry(song.title.to_lowercase())
                 .or_default()
-                .push(song);
+                .push(index);
         }
         self.modified = Some(modified);
         true

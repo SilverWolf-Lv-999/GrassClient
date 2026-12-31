@@ -48,9 +48,21 @@ impl super::DynamicIsLand {
         for i in 0..count {
             output
                 .send(Event::Message(Card {
-                    title: format!("消息 {}", i + 1),
-                    body: "项目构建已完成。".repeat((i % 4) + 1),
-                    time: "12:30".into(),
+                    title: match i {
+                        0 => "构建完成".into(),
+                        1 => "版本更新".into(),
+                        2 => "日历提醒".into(),
+                        3 => "文件同步".into(),
+                        _ => format!("消息 {}", i + 1),
+                    },
+                    body: match i {
+                        1 => "新版客户端已准备就绪。更新包含通知中心、文件暂存区和音乐播放器的交互改进。".into(),
+                        2 => "项目例会将在 15 分钟后开始。".into(),
+                        3 => "所有文件已同步至云端。".into(),
+                        4 => "这是一条用于检查长通知滚动和换行的消息。".repeat(12),
+                        _ => "项目构建已完成。".repeat((i % 4) + 1),
+                    },
+                    time: format!("12:{:02}", 24 + i % 36),
                     icon: None,
                 }))
                 .unwrap();
@@ -225,8 +237,12 @@ fn read(item: &UserNotification, ticks: i64, icons: &mut HashMap<String, Image>)
                 })
                 .ok()
             })
-            .and_then(|logo| cover::thumbnail(logo.into()))
-            .or_else(|| shell_icon(&id))?;
+            .and_then(|logo| cover::thumbnail(logo.into(), 96))
+            .or_else(|| {
+                crate::utility::drawing_utility::shell_icon(
+                    format!("shell:AppsFolder\\{id}").as_ref(),
+                )
+            })?;
         if icons.len() >= 32 {
             icons.clear();
         }
@@ -249,52 +265,4 @@ fn read(item: &UserNotification, ticks: i64, icons: &mut HashMap<String, Image>)
         time: format!("{:02}:{:02}", local.wHour, local.wMinute),
         icon,
     })
-}
-
-fn shell_icon(id: &str) -> Option<Image> {
-    use windows::{
-        Win32::{
-            Foundation::SIZE,
-            Graphics::Gdi::*,
-            UI::Shell::{
-                IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_ICONONLY,
-                SIIGBF_SCALEUP,
-            },
-        },
-        core::HSTRING,
-    };
-    unsafe {
-        let path = HSTRING::from(format!("shell:AppsFolder\\{id}"));
-        let item: IShellItemImageFactory = SHCreateItemFromParsingName(&path, None).ok()?;
-        let bitmap = item
-            .GetImage(SIZE { cx: 96, cy: 96 }, SIIGBF_ICONONLY | SIIGBF_SCALEUP)
-            .ok()?;
-        let mut info = BITMAPINFO::default();
-        info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
-        info.bmiHeader.biWidth = 96;
-        info.bmiHeader.biHeight = -96;
-        info.bmiHeader.biPlanes = 1;
-        info.bmiHeader.biBitCount = 32;
-        let mut pixels = vec![0u8; 96 * 96 * 4];
-        let dc = GetDC(None);
-        let lines = GetDIBits(
-            dc,
-            bitmap,
-            0,
-            96,
-            Some(pixels.as_mut_ptr().cast()),
-            &mut info,
-            DIB_RGB_COLORS,
-        );
-        ReleaseDC(None, dc);
-        let _ = DeleteObject(bitmap.into());
-        if lines <= 0 || !pixels.chunks_exact(4).any(|pixel| pixel[3] != 0) {
-            return None;
-        }
-        skia_safe::images::raster_from_data(
-            &skia_safe::ImageInfo::new_n32_premul((96, 96), None),
-            skia_safe::Data::new_copy(&pixels),
-            96 * 4,
-        )
-    }
 }

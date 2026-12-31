@@ -47,6 +47,17 @@ impl Fonts {
                 high = text.floor_char_boundary(mid - 1);
             }
         }
+        if !ellipsis {
+            while low > 0
+                && text[low..].starts_with(|c| "，。！？、：；）》】”’…,.!?;:)]".contains(c))
+            {
+                let previous = text.floor_char_boundary(low - 1);
+                if previous == 0 {
+                    break;
+                }
+                low = previous;
+            }
+        }
         let (line, rest) = text.split_at(low);
         let blob = if ellipsis && !rest.is_empty() {
             self.text_blob(&format!("{}…", line.trim_end()), size)
@@ -57,11 +68,21 @@ impl Fonts {
     }
 
     pub fn text_blob(&self, text: &str, size: f32) -> Option<(skia_safe::TextBlob, f32)> {
+        self.styled_blob(text, size, false)
+    }
+
+    pub fn styled_blob(
+        &self,
+        text: &str,
+        size: f32,
+        strong: bool,
+    ) -> Option<(skia_safe::TextBlob, f32)> {
         let mut builder = skia_safe::TextBlobBuilder::new();
+        let latin = if strong { &self.strong } else { &self.latin };
         let mut width = 0.;
         let mut rest = text;
         while let Some(first) = rest.chars().next() {
-            let missing = |c: char| self.latin.unichar_to_glyph(c as i32) == 0;
+            let missing = |c: char| latin.unichar_to_glyph(c as i32) == 0;
             let fallback = missing(first)
                 .then(|| {
                     self.manager.match_family_style_character(
@@ -72,8 +93,9 @@ impl Fonts {
                     )
                 })
                 .flatten();
-            let face = fallback.as_ref().unwrap_or(&self.latin);
+            let face = fallback.as_ref().unwrap_or(latin);
             let mut font = Font::from_typeface(face, size);
+            font.set_embolden(strong && fallback.is_some());
             font.set_subpixel(true).set_linear_metrics(true);
             let end = rest
                 .char_indices()
@@ -249,5 +271,63 @@ impl Drawing<'_> {
             );
         }
         width
+    }
+}
+pub fn shell_icon(path: &std::ffi::OsStr) -> Option<skia_safe::Image> {
+    use windows::{
+        Win32::{
+            Foundation::SIZE,
+            Graphics::Gdi::*,
+            UI::Shell::{
+                IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_ICONONLY,
+                SIIGBF_SCALEUP,
+            },
+        },
+        core::HSTRING,
+    };
+    unsafe {
+        let path = HSTRING::from(path);
+        let item: IShellItemImageFactory = SHCreateItemFromParsingName(&path, None).ok()?;
+        let bitmap = item
+            .GetImage(SIZE { cx: 96, cy: 96 }, SIIGBF_ICONONLY | SIIGBF_SCALEUP)
+            .ok()?;
+        let mut description = BITMAP::default();
+        GetObjectW(
+            bitmap.into(),
+            size_of::<BITMAP>() as i32,
+            Some((&raw mut description).cast()),
+        );
+        let (w, h) = (description.bmWidth, description.bmHeight);
+        if w <= 0 || h <= 0 {
+            let _ = DeleteObject(bitmap.into());
+            return None;
+        }
+        let mut info = BITMAPINFO::default();
+        info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+        info.bmiHeader.biWidth = w;
+        info.bmiHeader.biHeight = -h;
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        let mut pixels = vec![0u8; (w * h * 4) as usize];
+        let dc = GetDC(None);
+        let lines = GetDIBits(
+            dc,
+            bitmap,
+            0,
+            h as u32,
+            Some(pixels.as_mut_ptr().cast()),
+            &mut info,
+            DIB_RGB_COLORS,
+        );
+        ReleaseDC(None, dc);
+        let _ = DeleteObject(bitmap.into());
+        if lines <= 0 || !pixels.chunks_exact(4).any(|pixel| pixel[3] != 0) {
+            return None;
+        }
+        skia_safe::images::raster_from_data(
+            &skia_safe::ImageInfo::new_n32_premul((w, h), None),
+            skia_safe::Data::new_copy(&pixels),
+            w as usize * 4,
+        )
     }
 }

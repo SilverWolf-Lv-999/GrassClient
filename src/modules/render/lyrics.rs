@@ -12,11 +12,14 @@ mod tests;
 
 use crate::common::value::{BooleanValue, ColorValue, NumberValue};
 use crate::utility::drawing_utility::{Drawing, ink};
+pub(super) use lines::Sheet;
+pub(super) use media::Command;
 use skia_safe::{BlurStyle, MaskFilter, TextBlob};
-use source::Track;
+pub(super) use source::LyricStatus;
+use source::{Snapshot, Track};
 use std::{
     cell::RefCell,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, mpsc},
     time::Instant,
 };
 
@@ -27,8 +30,10 @@ pub struct Lyrics {
     pub offset: NumberValue,
     pub translation: BooleanValue,
     pub glow: BooleanValue,
-    shared: Option<Arc<Mutex<Option<Track>>>>,
-    track: Option<Track>,
+    shared: Option<Arc<Mutex<Snapshot>>>,
+    pub(super) commands: Option<mpsc::Sender<Command>>,
+    pub(super) queue: Arc<[catalog::Song]>,
+    pub(super) track: Option<Track>,
     layout: RefCell<Option<Layout>>,
 }
 
@@ -41,7 +46,7 @@ struct Layout {
 }
 
 pub(super) struct CurrentLine<'a> {
-    index: usize,
+    pub index: usize,
     sheet: &'a lines::Sheet,
     pub line: &'a lines::Line,
     pub time: i64,
@@ -71,6 +76,8 @@ impl Lyrics {
             ),
             glow: settings.register("LyricsGlow", "Glow", BooleanValue::new(false)),
             shared: None,
+            commands: None,
+            queue: Arc::default(),
             track: None,
             layout: RefCell::default(),
             base,
@@ -88,9 +95,13 @@ impl Lyrics {
     fn on_tick(modules: &mut ModulesManager, event: &mut ClientTick) -> u32 {
         let mut changed = false;
         let island = modules.island.is_enabled();
+        let queue = modules.lyrics.queue.as_ptr();
+        let id = modules.lyrics.track.as_ref().map(|t| t.id);
         let wait = modules.lyrics.tick(&mut changed, island);
         *event.redraw |= changed && modules.lyrics.is_enabled();
-        modules.island.dirty |= changed && island && modules.island.showing_music();
+        let list_changed = queue != modules.lyrics.queue.as_ptr()
+            || id != modules.lyrics.track.as_ref().map(|t| t.id);
+        modules.island.dirty |= changed && island && modules.island.showing_music(list_changed);
         wait
     }
 
@@ -99,11 +110,15 @@ impl Lyrics {
             return;
         }
         self.track = None;
+        self.queue = Arc::default();
+        self.commands = None;
         self.layout.take();
         self.shared = enabled.then(|| {
-            let target = Arc::new(Mutex::new(None));
+            let target = Arc::new(Mutex::new(Snapshot::default()));
+            let (tx, rx) = mpsc::channel();
+            self.commands = Some(tx);
             if !cfg!(test) {
-                source::start(Arc::downgrade(&target))
+                source::start(Arc::downgrade(&target), rx)
             }
             target
         });
@@ -113,15 +128,24 @@ impl Lyrics {
         let Some(shared) = &self.shared else {
             return u32::MAX;
         };
-        let next = shared.lock().unwrap().clone().filter(|track| {
+        let snapshot = shared.lock().unwrap();
+        if island && !Arc::ptr_eq(&self.queue, &snapshot.queue) {
+            self.queue = snapshot.queue.clone();
+            *redraw = true;
+        }
+        let next = snapshot.track.clone().filter(|track| {
             island || !track.sheet.timed.is_empty() || !track.sheet.original.is_empty()
         });
+        drop(snapshot);
         let playing = next.as_ref().is_some_and(|track| track.playing);
         match (&self.track, &next) {
             (Some(old), Some(new)) if Arc::ptr_eq(&old.sheet, &new.sheet) => {
                 *redraw |= playing
                     || old.playing != new.playing
                     || old.position != new.position
+                    || old.status != new.status
+                    || old.repeat != new.repeat
+                    || old.id != new.id
                     || old.duration != new.duration;
             }
             (None, None) => {}
@@ -146,7 +170,7 @@ impl Lyrics {
         }
         let sheet = &track.sheet;
         let timed = !sheet.timed.is_empty();
-        let lines = if timed { &sheet.timed } else { &sheet.original };
+        let lines = sheet.lines();
         let index = lines::current(lines, time)?;
         let line = &lines[index];
         let mut end = line.end + if timed { 350 } else { 0 };

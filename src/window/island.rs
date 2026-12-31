@@ -5,17 +5,18 @@ use crate::{
     utility::drawing_utility::{Drawing, Fonts, ink},
 };
 use anyhow::{Result, ensure};
-use skia_safe::{BlurStyle, Canvas, MaskFilter, Matrix, Rect};
+use skia_safe::{BlurStyle, Canvas, MaskFilter, Matrix, RRect, Rect};
 use std::f32::consts::PI;
 use windows::core::{PCWSTR, w};
 mod banner;
 #[cfg(test)]
 mod tests;
+mod transfer;
 use windows::Win32::{
     Foundation::{HINSTANCE, HWND, POINT},
     Graphics::Gdi::{
-        CombineRgn, CreatePolygonRgn, CreateRoundRectRgn, DeleteObject, RGN_OR, SetWindowRgn,
-        WINDING,
+        CombineRgn, CreatePolygonRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, RGN_AND,
+        RGN_OR, SetWindowRgn, WINDING,
     },
     UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
@@ -23,8 +24,9 @@ use windows::Win32::{
 pub(super) struct IslandWindow {
     pub hwnd: HWND,
     layer: Option<Layer>,
-    frame: Option<(Rect, Matrix, f32)>,
+    frame: Option<(Rect, Matrix, RRect)>,
     banner: Option<banner::Hook>,
+    transfer: Option<transfer::Transfer>,
 }
 
 impl IslandWindow {
@@ -50,10 +52,12 @@ impl IslandWindow {
             layer: None,
             frame: None,
             banner: None,
+            transfer: None,
         })
     }
 
     pub fn hide(&mut self) {
+        self.transfer = None;
         self.banner = None;
         if self.frame.take().is_some() {
             unsafe {
@@ -63,10 +67,18 @@ impl IslandWindow {
         }
     }
 
-    pub fn mouse(&self, ui: &mut Ui, message: u32) {
-        if self.frame.is_none() {
+    pub fn poll_drag(&mut self, ui: &mut Ui) -> bool {
+        ui.modules[Module::DynamicIsLand].is_enabled()
+            && self
+                .transfer
+                .as_mut()
+                .is_some_and(|transfer| transfer.poll(ui))
+    }
+
+    pub fn mouse(&mut self, ui: &mut Ui, message: u32, point: (f32, f32)) {
+        let Some((face, transform, _)) = self.frame else {
             return;
-        }
+        };
         let island = &mut ui.modules.island;
         let hovered = message != super::WM_MOUSELEAVE;
         if hovered && !island.hovered {
@@ -80,15 +92,24 @@ impl IslandWindow {
             }
         }
         let pressed = match message {
-            WM_LBUTTONDBLCLK => {
-                island.double_click();
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
+                let point = (point.0 + island.stage(face).left, point.1);
+                let handled = transform.invert().is_some_and(|inverse| {
+                    island.click_page(face, inverse.map_point(point), &ui.modules.lyrics)
+                });
+                if !handled && message == WM_LBUTTONDBLCLK {
+                    island.double_click();
+                }
                 true
             }
-            WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_RBUTTONDBLCLK => true,
+            WM_RBUTTONDOWN | WM_RBUTTONDBLCLK => true,
             WM_MOUSEMOVE => island.pressed,
             _ => false,
         };
         island.pointer(hovered, pressed);
+        if let Some(transfer) = &mut self.transfer {
+            transfer.mouse(ui, message);
+        }
     }
 
     pub fn update(
@@ -107,15 +128,20 @@ impl IslandWindow {
         if ui.modules.island.listening() != self.banner.is_some() {
             self.banner = ui.modules.island.listening().then(banner::Hook::install);
         }
+        if self.transfer.is_none() {
+            self.transfer = Some(transfer::Transfer::register(self.hwnd)?);
+        }
         let island = &ui.modules.island;
         let (face, transform) = island.frame(width as f32 / scale);
         let depth = island.depth();
         let bottom = island.layer(face, depth).0.bottom;
-        let changed = self.frame != Some((face, transform, bottom));
+        let radius = island.layer(face, 0).1;
+        let shadow = RRect::new_rect_xy(Rect { bottom, ..face }, radius, radius);
+        let changed = self.frame != Some((face, transform, shadow));
         if !changed && !ui.modules.island.dirty {
             return Ok(());
         }
-        let stage = Rect::from_xywh(face.center_x() - 330., 0., 660., 174.);
+        let stage = island.stage(face);
         let w = (stage.width() * scale).ceil() as i32;
         let h = (stage.height() * scale).ceil() as i32;
         if self.layer.is_none() {
@@ -144,20 +170,29 @@ impl IslandWindow {
                 }
                 let outline = |index| {
                     let (rect, radius) = island.layer(face, index);
-                    let x = |v: f32| ((v - stage.left) * scale).round() as i32;
-                    let y = |v: f32| ((v - stage.top) * scale).round() as i32;
+                    let x = |v: f32| (v - stage.left) * scale;
+                    let y = |v: f32| (v - stage.top) * scale;
                     if transform.is_scale_translate() {
                         let rect = transform.map_rect(rect).0;
+                        let left = x(rect.left).floor() as i32;
+                        let top = y(rect.top).floor() as i32;
+                        let right = x(rect.right).ceil() as i32;
+                        let bottom = y(rect.bottom).ceil() as i32;
                         let diameter = (radius * scale * transform.scale_x() * 2.).round() as i32;
-                        return CreateRoundRectRgn(
-                            x(rect.left),
-                            y(rect.top),
-                            x(rect.right) + 1,
-                            y(rect.bottom) + 1,
+                        let region = CreateRoundRectRgn(
+                            left - 1,
+                            top - 1,
+                            right + 2,
+                            bottom + 2,
                             diameter,
                             diameter,
                         );
+                        let bounds = CreateRectRgn(left, top, right, bottom);
+                        CombineRgn(Some(region), Some(region), Some(bounds), RGN_AND);
+                        let _ = DeleteObject(bounds.into());
+                        return region;
                     }
+                    let rect = rect.with_outset((1. / scale, 1. / scale));
                     let points: [POINT; 52] = std::array::from_fn(|i| {
                         let corner = i / 13;
                         let cx = if corner == 0 || corner == 3 {
@@ -174,8 +209,8 @@ impl IslandWindow {
                         let (sin, cos) = angle.sin_cos();
                         let point = transform.map_point((cx + radius * cos, cy + radius * sin));
                         POINT {
-                            x: x(point.x),
-                            y: y(point.y),
+                            x: x(point.x).round() as i32,
+                            y: y(point.y).round() as i32,
                         }
                     });
                     CreatePolygonRgn(&points, WINDING)
@@ -198,22 +233,20 @@ impl IslandWindow {
                 }
             }
             ui.redrawHud = true;
-            self.frame = Some((face, transform, bottom));
+            self.frame = Some((face, transform, shadow));
         }
         ui.modules.island.dirty = false;
         Ok(())
     }
 
     pub fn shadow(&self, canvas: &Canvas) {
-        if let Some((mut bounds, transform, bottom)) = self.frame {
-            let radius = (bounds.height() * 0.5).min(24.);
-            bounds.bottom = bottom;
+        if let Some((_, transform, bounds)) = self.frame {
             let mut shadow = ink(0x58000000);
             shadow.set_mask_filter(MaskFilter::blur(BlurStyle::Normal, 5., true));
             canvas.save();
             canvas.translate((0., 5.));
             canvas.concat(&transform);
-            canvas.draw_round_rect(bounds, radius, radius, &shadow);
+            canvas.draw_rrect(bounds, &shadow);
             canvas.restore();
         }
     }

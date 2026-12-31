@@ -6,31 +6,38 @@ fn spring_recoils_without_selecting_an_extra_card() {
     let start = Instant::now();
     for (target, ms) in [(1, 0), (0, 400)] {
         let now = start + Duration::from_millis(ms);
-        assert!(pager.advance(target, now));
-        assert!(pager.advance(target, now + Duration::from_millis(200)));
+        pager.index = target;
+        assert!(pager.advance(now));
+        assert!(pager.advance(now + Duration::from_millis(200)));
         assert_eq!(pager.position, target as f32);
         let overshoot =
             (pager.visual_position() - target as f32) * if target == 0 { -1. } else { 1. };
         assert!((0.03..0.08).contains(&overshoot));
-        assert!(!pager.advance(target, now + Duration::from_millis(310)));
+        assert!(!pager.advance(now + Duration::from_millis(310)));
         assert_eq!(pager.visual_position(), target as f32);
     }
 }
 
 #[test]
-fn horizontal_faces_join_at_the_same_edge_despite_different_sizes() {
-    let source = Rect::from_wh(360., 46.);
-    let notice = Rect::from_wh(448., 92.);
-    for step in 0..=100 {
-        let t = step as f32 / 100.;
-        let bounds = Rect::from_xywh(300., 30., 360. + 88. * t, 46. + 46. * t);
-        let right = horizontal_face(source, bounds, t);
-        let left = horizontal_face(notice, bounds, t - 1.);
-        for fraction in [0., 0.5, 1.] {
-            let a = right.map_point((0., source.height() * fraction));
-            let b = left.map_point((notice.right, notice.height() * fraction));
-            assert!((a.x - b.x).abs() < 0.001 && (a.y - b.y).abs() < 0.001);
-            assert!((a.x - (bounds.left + bounds.width() * t)).abs() < 0.001);
+fn opposite_panel_turns_mirror_each_other_and_fit_the_stage() {
+    let start = Instant::now();
+    let duration = Duration::from_millis(300);
+    for height in [108., 220., 576.] {
+        let face = Rect::from_xywh(66., 30., 528., height);
+        let mut left = Flip::default();
+        let mut right = Flip::default();
+        for ms in 0..=300 {
+            let now = start + Duration::from_millis(ms);
+            left.flip_to(true, now, duration, Direction::Left);
+            right.flip_to(true, now, duration, Direction::Right);
+            let a = left.panel_transform(face).map_rect(face).0;
+            let b = right.panel_transform(face).map_rect(face).0;
+            assert!((a.left + b.right - 660.).abs() < 0.002);
+            assert!(a.left >= 0. && a.top >= 0. && a.right < 660. && a.bottom < 684.);
+            assert_eq!(left.visible, ms >= 150);
+            if ms == 150 {
+                assert!(a.width() < 3.);
+            }
         }
     }
 }

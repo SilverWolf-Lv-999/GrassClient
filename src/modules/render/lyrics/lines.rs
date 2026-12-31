@@ -29,6 +29,20 @@ pub fn current(lines: &[Line], time: i64) -> Option<usize> {
 }
 
 impl Sheet {
+    pub fn lines(&self) -> &[Line] {
+        if self.timed.is_empty() {
+            &self.original
+        } else {
+            &self.timed
+        }
+    }
+
+    pub fn parse_lyrics(data: &Value) -> Option<Self> {
+        let mut sheet = Self::from_json(data);
+        sheet.original.retain(|line| !line.text.is_empty());
+        (!sheet.lines().is_empty()).then_some(sheet)
+    }
+
     pub fn from_json(data: &Value) -> Self {
         let text = |key: &str| data[key]["lyric"].as_str().unwrap_or_default();
         let mut original = lrc(text("lrc"));

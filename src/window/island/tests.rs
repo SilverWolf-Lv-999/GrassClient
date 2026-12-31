@@ -1,4 +1,5 @@
 use super::*;
+
 use crate::ui::Action;
 use std::time::{Duration, Instant};
 use windows::Win32::{
@@ -57,36 +58,58 @@ fn island_handles_input_only_inside_the_visible_capsule() -> Result<()> {
         assert!(hit(480, 48));
         assert!(!hit(396, 31) && !hit(480, 69));
         let pointer = ui.pointer;
-        island.mouse(&mut ui, WM_MOUSEMOVE);
+        island.mouse(&mut ui, WM_MOUSEMOVE, (330., 92.));
         assert!(ui.modules.island.hovered && ui.modules.island.dirty);
-        island.mouse(&mut ui, WM_LBUTTONDOWN);
+        island.mouse(&mut ui, WM_LBUTTONDOWN, (330., 92.));
         assert!(ui.modules.island.pressed);
-        island.mouse(&mut ui, WM_LBUTTONUP);
+        island.mouse(&mut ui, WM_LBUTTONUP, (330., 92.));
         assert!(!ui.modules.island.pressed);
         let start = Instant::now();
         let at = |ms| start + Duration::from_millis(ms);
-        island.mouse(&mut ui, WM_RBUTTONDBLCLK);
-        island.mouse(&mut ui, WM_RBUTTONUP);
-        assert!(!ui.modules.island.tick(&ui.modules.lyrics, start));
+        island.mouse(&mut ui, WM_RBUTTONDBLCLK, (330., 92.));
+        island.mouse(&mut ui, WM_RBUTTONUP, (330., 92.));
+        assert!(ui.modules.island.tick(&ui.modules.lyrics, start));
         for ms in [0, 500] {
-            island.mouse(&mut ui, WM_LBUTTONDBLCLK);
+            island.mouse(&mut ui, WM_LBUTTONDBLCLK, (330., 92.));
             assert!(ui.modules.island.pressed);
-            island.mouse(&mut ui, WM_LBUTTONUP);
+            island.mouse(&mut ui, WM_LBUTTONUP, (330., 92.));
             assert!(ui.modules.island.tick(&ui.modules.lyrics, at(ms)));
             assert!(!ui.modules.island.tick(&ui.modules.lyrics, at(ms + 420)));
             island.update(&mut ui, &mut graphics, &fonts, 960, 1.)?;
             assert_eq!(hit(480, 145), ms == 0);
-            assert!(!hit(480, 160));
+            assert_eq!(hit(480, 249), ms == 0);
+            assert!(!hit(480, 252));
         }
-        island.mouse(&mut ui, WM_LBUTTONDBLCLK);
-        island.mouse(&mut ui, WM_LBUTTONUP);
+        island.mouse(&mut ui, WM_LBUTTONDBLCLK, (330., 92.));
+        island.mouse(&mut ui, WM_LBUTTONUP, (330., 92.));
         ui.modules.island.tick(&ui.modules.lyrics, at(1000));
         ui.modules.island.tick(&ui.modules.lyrics, at(1420));
         island.update(&mut ui, &mut graphics, &fonts, 960, 1.)?;
         assert!(hit(480, 145));
-        island.mouse(&mut ui, crate::window::WM_MOUSELEAVE);
+        assert!(hit(242, 42) && !hit(222, 39));
+        assert!(hit(743, 141) && !hit(746, 144));
+        let expanded = island.frame;
+        ui.redrawHud = false;
+        for message in [WM_LBUTTONDOWN, WM_LBUTTONDBLCLK] {
+            island.mouse(&mut ui, message, (578., 140.));
+            island.mouse(&mut ui, WM_LBUTTONUP, (578., 140.));
+        }
+        assert!(ui.modules.island.tick(&ui.modules.lyrics, at(1430)));
+        assert!(ui.modules.island.tick(&ui.modules.lyrics, at(1490)));
+        island.update(&mut ui, &mut graphics, &fonts, 960, 1.)?;
+        let resizing = island.frame.unwrap().0;
+        assert!(resizing.width() < expanded.unwrap().0.width());
+        assert!(resizing.height() < expanded.unwrap().0.height());
+        assert!(ui.redrawHud);
+        GetWindowRect(hwnd, &mut bounds)?;
+        assert_eq!(bounds, stage);
+        island.mouse(&mut ui, crate::window::WM_MOUSELEAVE, (330., 92.));
         assert!(!ui.modules.island.hovered);
         ui.modules.island.tick(&ui.modules.lyrics, at(1500));
+        assert!(!ui.modules.island.tick(&ui.modules.lyrics, at(1950)));
+        island.update(&mut ui, &mut graphics, &fonts, 960, 1.)?;
+        assert!(hit(480, 136) && !hit(480, 145));
+        assert!(hit(272, 84) && !hit(265, 84));
         assert!(!ui.modules.island.tick(&ui.modules.lyrics, at(2999)));
         assert!(ui.modules.island.tick(&ui.modules.lyrics, at(3000)));
         ui.modules.island.tick(&ui.modules.lyrics, at(3420));
@@ -127,15 +150,21 @@ fn island_handles_input_only_inside_the_visible_capsule() -> Result<()> {
             island.update(&mut ui, &mut graphics, &fonts, 960, 1.)?;
             GetWindowRect(hwnd, &mut bounds)?;
             assert_eq!(bounds, stage);
-            assert!(hit(400, 48) && hit(560, 48));
-            assert!(!hit(480, 20) && !hit(250, 50));
+            let (face, transform, _) = island.frame.unwrap();
+            let center = transform.map_point(face.center());
+            assert!(hit(center.x.round() as i32, center.y.round() as i32));
+            if ms == 190 {
+                assert!(!hit(400, 48) && !hit(560, 48));
+            }
+            assert!(!hit(480, 5) && !hit(220, 50));
         }
         ui.modules
             .island
             .tick(&ui.modules.lyrics, start + Duration::from_millis(400));
         island.update(&mut ui, &mut graphics, &fonts, 960, 1.)?;
-        assert!(hit(480, 134) && hit(270, 85));
-        assert!(!hit(260, 134) && !hit(480, 140));
+        assert!(hit(480, 150) && hit(272, 85));
+        assert!(hit(285, 43) && !hit(277, 37));
+        assert!(!hit(270, 134) && !hit(480, 155));
         assert!(island.banner.is_some());
         let frame = island.frame;
         ui.redrawHud = false;
@@ -150,6 +179,27 @@ fn island_handles_input_only_inside_the_visible_capsule() -> Result<()> {
             assert!(!ui.redrawHud);
             assert!(hit(290, 43) && hit(480, 134));
         }
+        island.mouse(&mut ui, WM_LBUTTONDOWN, (330., 80.));
+        island.mouse(&mut ui, WM_LBUTTONUP, (330., 80.));
+        for ms in [820, 1250] {
+            ui.modules
+                .island
+                .tick(&ui.modules.lyrics, start + Duration::from_millis(ms));
+            island.update(&mut ui, &mut graphics, &fonts, 960, 1.)?;
+        }
+        let expanded = ui.modules.island.frame(960.).0;
+        assert!(expanded.height() > 108. && hit(480, 170));
+        assert!(!hit(480, (expanded.bottom + 18.) as i32));
+        island.mouse(&mut ui, WM_LBUTTONDOWN, (330., 80.));
+        island.mouse(&mut ui, WM_LBUTTONUP, (330., 80.));
+        for ms in [1260, 1700] {
+            ui.modules
+                .island
+                .tick(&ui.modules.lyrics, start + Duration::from_millis(ms));
+            island.update(&mut ui, &mut graphics, &fonts, 960, 1.)?;
+        }
+        assert_eq!(island.frame, frame);
+        assert!(!hit(480, 170));
         ui.activate(Action::Toggle(Module::DynamicIsLand));
         island.update(&mut ui, &mut graphics, &fonts, 960, 1.)?;
         assert!(island.banner.is_none() && ui.modules.island.noti.get());
@@ -158,13 +208,32 @@ fn island_handles_input_only_inside_the_visible_capsule() -> Result<()> {
         island.update(&mut ui, &mut graphics, &fonts, 1440, 1.5)?;
         GetWindowRgnBox(hwnd, &mut bounds);
         assert_eq!(
-            (
-                bounds.top,
-                bounds.right - bounds.left,
-                bounds.bottom - bounds.top
-            ),
-            (45, 255, 54)
+            (bounds.left, bounds.top, bounds.right, bounds.bottom),
+            (367, 45, 623, 99)
         );
+        let start = Instant::now() + Duration::from_secs(10);
+        ui.modules.island.sample_notifications(0);
+        ui.modules.island.pointer(true, false);
+        ui.modules.island.double_click();
+        for ms in [0, 450, 500, 700, 850] {
+            if ms == 500 {
+                ui.modules.island.scroll(-120);
+            }
+            ui.modules
+                .island
+                .tick(&ui.modules.lyrics, start + Duration::from_millis(ms));
+            island.update(&mut ui, &mut graphics, &fonts, 1440, 1.5)?;
+            GetWindowRect(hwnd, &mut stage)?;
+            GetWindowRgnBox(hwnd, &mut bounds);
+            assert!(bounds.bottom < stage.bottom - stage.top);
+            if ms == 700 {
+                let (face, transform, _) = island.frame.unwrap();
+                let projected = transform.map_rect(face).0;
+                assert!(face.height() < 164.);
+                assert!(bounds.bottom > 291 && bounds.bottom as f32 <= projected.bottom * 1.5 + 2.);
+            }
+        }
+        assert_eq!((bounds.right - bounds.left, bounds.bottom), (828, 291));
         island.hide();
         DestroyWindow(hwnd)?;
         UnregisterClassW(class, Some(instance))?;

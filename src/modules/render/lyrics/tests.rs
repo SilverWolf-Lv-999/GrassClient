@@ -92,6 +92,7 @@ fn clock_follows_seek_pause_and_history() {
         properties: None,
         position: None,
         playing: true,
+        repeat: false,
     };
     let now = Instant::now();
     let mut update = |t, media: &Playback| {
@@ -114,19 +115,40 @@ fn clock_follows_seek_pause_and_history() {
     assert_eq!(update(1300, &media), 500);
     media.position = None;
     assert_eq!(update(1400, &media), 600);
+    assert!(!clock.near_end(now + Duration::from_millis(1400), 15000));
+    assert!(clock.near_end(now + Duration::from_millis(15800), 15000));
+    assert!(!clock.near_end(now + Duration::from_millis(25000), 15000));
+    media.playing = false;
+    clock.update(now + Duration::from_millis(15800), &media, 0, 0, 15000);
+    assert!(!clock.near_end(now + Duration::from_millis(15800), 15000));
 }
 
 impl Lyrics {
+    pub(crate) fn sample_queue(&mut self, count: usize) {
+        self.queue = (0..count)
+            .map(|i| Song {
+                id: i as i64 + 1,
+                title: format!("Track {}", i + 1),
+                duration: 180000,
+                ..Song::default()
+            })
+            .collect();
+    }
+
     pub(crate) fn sample_text(&mut self, playing: bool) {
         let sheet = Sheet::from_json(&json!({
             "yrc":{"lyric":"[1000,3000](1000,620,0)Grass (1620,580,0)Client (2200,1800,0)Lyrics"},
             "tlyric":{"lyric":"[00:01.00]同步歌词测试"}
         }));
-        *self.shared.as_ref().unwrap().lock().unwrap() = Some(Track {
+        self.shared.as_ref().unwrap().lock().unwrap().track = Some(Track {
+            artist: Arc::from("Grass"),
+            id: 1,
+            repeat: false,
             title: Arc::from("Grass Client"),
             cover: None,
             properties: None,
             sheet: Arc::new(sheet),
+            status: LyricStatus::Ready,
             position: 2600,
             sampled: Instant::now(),
             duration: 5000,
@@ -174,6 +196,7 @@ fn island_keeps_the_title_during_gaps_and_uses_the_shared_offset() {
         .unwrap()
         .lock()
         .unwrap()
+        .track
         .as_mut()
         .unwrap()
         .sheet = Arc::default();
@@ -181,4 +204,58 @@ fn island_keeps_the_title_during_gaps_and_uses_the_shared_offset() {
     assert!(lyrics.playing().is_some());
     assert_eq!(lyrics.tick(&mut dirty, false), 100);
     assert!(lyrics.playing().is_none());
+}
+
+#[test]
+fn empty_responses_and_blank_timestamps_do_not_hide_usable_lyrics() {
+    let replies = [
+        json!({"nolyric":true}),
+        json!({"uncollected":true}),
+        json!({"lrc":{"lyric":"[00:00.00]   "}}),
+        json!({"lrc":{"lyric":"[00:00.00]\n[00:05.49]Test line\n[00:08.12]\n[00:11]Next line"}}),
+    ];
+    let sheet = replies.iter().find_map(Sheet::parse_lyrics).unwrap();
+    assert_eq!(sheet.lines().len(), 2);
+    assert_eq!(current(sheet.lines(), 7000), Some(0));
+    assert_eq!(sheet.lines()[0].end, 8120);
+    assert!(Sheet::parse_lyrics(&json!({"yrc":{"lyric":"[100,400](100,400,0)Test"}})).is_some());
+}
+
+#[test]
+fn paused_island_redraws_on_retry_and_late_lyrics() {
+    let mut lyrics = Lyrics::new();
+    lyrics.set_tracking(true);
+    lyrics.sample_text(false);
+    let shared = lyrics.shared.as_ref().unwrap().clone();
+    let sheet = {
+        let mut state = shared.lock().unwrap();
+        let track = state.track.as_mut().unwrap();
+        track.status = LyricStatus::Loading;
+        std::mem::take(&mut track.sheet)
+    };
+    lyrics.tick(&mut false, true);
+    for status in [
+        LyricStatus::Retrying,
+        LyricStatus::Loading,
+        LyricStatus::Ready,
+    ] {
+        {
+            let mut state = shared.lock().unwrap();
+            let track = state.track.as_mut().unwrap();
+            track.status = status;
+            if status == LyricStatus::Ready {
+                track.sheet = sheet.clone();
+            }
+        }
+        let mut dirty = false;
+        lyrics.tick(&mut dirty, true);
+        assert!(dirty);
+        assert_eq!(
+            lyrics.current_line().is_some(),
+            status == LyricStatus::Ready
+        );
+        dirty = false;
+        lyrics.tick(&mut dirty, true);
+        assert!(!dirty);
+    }
 }
