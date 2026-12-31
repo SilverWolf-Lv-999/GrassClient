@@ -15,6 +15,7 @@ use crate::common::value::BooleanValue;
 use crate::utility::{
     animation_utility::{Direction, Flip, Pager},
     drawing_utility::{Drawing, ink},
+    time_utility::Clock,
 };
 use skia_safe::{Color4f, FilterMode, Image, Matrix, RRect, Rect, TextBlob};
 use std::{
@@ -42,6 +43,7 @@ enum Page {
 pub struct DynamicIsLand {
     pub(in crate::modules) base: ModuleBase,
     pub noti: BooleanValue,
+    clock: Clock,
     inbox: inbox::Inbox,
     pages: Pager,
     panel: pages::PanelSize,
@@ -68,6 +70,7 @@ impl DynamicIsLand {
             noti: base
                 .settings
                 .register("DynamicIsLandNoti", "noti", BooleanValue::new(false)),
+            clock: Clock::default(),
             inbox: Default::default(),
             pages: Default::default(),
             panel: Default::default(),
@@ -342,7 +345,19 @@ impl DynamicIsLand {
         canvas.save();
         canvas.clip_rrect(RRect::new_rect_xy(bounds, radius, radius), None, true);
         match self.flip.visible {
-            Page::Idle => {}
+            Page::Idle => {
+                let cy = bounds.center_y();
+                d.grass_icon(Rect::from_xywh(bounds.left + 13., cy - 8., 14., 14.));
+                d.text("Grass Client", bounds.left + 33., cy, 13.5, 0xfff6f6fa, 0.);
+                d.text(
+                    &self.clock.text,
+                    bounds.right - 13.,
+                    cy,
+                    13.5,
+                    0xffd3d3db,
+                    1.,
+                );
+            }
             Page::Music => {
                 let (w, h) = self.page_size(Page::Music);
                 self.draw_music(
@@ -432,7 +447,13 @@ impl ModuleLifecycle for DynamicIsLand {
         Listeners {
             state_changed: Some(Lyrics::sync_tracking),
             tick: Some(|m, e| {
-                if m.island.tick(&m.lyrics, e.now) {
+                let moving = m.island.tick(&m.lyrics, e.now);
+                let wait = if m.island.flip.visible == Page::Idle {
+                    m.island.clock.update(false, true, &mut m.island.dirty)
+                } else {
+                    u32::MAX
+                };
+                if moving {
                     1
                 } else if let Some(deadline) = m
                     .island
@@ -441,9 +462,9 @@ impl ModuleLifecycle for DynamicIsLand {
                     .chain(m.island.inbox.until)
                     .min()
                 {
-                    deadline.saturating_duration_since(e.now).as_millis().max(1) as u32
+                    wait.min(deadline.saturating_duration_since(e.now).as_millis().max(1) as u32)
                 } else {
-                    u32::MAX
+                    wait
                 }
             }),
             island: Some(|m, e| m.island.draw(e.drawing, e.bounds, &m.lyrics, e.accent)),

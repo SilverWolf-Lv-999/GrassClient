@@ -2,10 +2,9 @@ use crate::common::value::{BooleanValue, ModeValue, NumberValue};
 use crate::modules::events::Listeners;
 use crate::modules::render::spectrum;
 use crate::modules::{Category, Module, ModuleBase, ModuleEvent, ModuleLifecycle, Render2D};
-use skia_safe::{Data, FilterMode, Image, Paint, Rect};
-use std::cell::OnceCell;
+use crate::utility::time_utility::Clock;
+use skia_safe::Rect;
 use std::sync::{Arc, Mutex};
-use windows::Win32::System::SystemInformation::GetLocalTime;
 
 #[allow(non_snake_case)]
 pub struct Watermark {
@@ -15,11 +14,9 @@ pub struct Watermark {
     pub seconds: BooleanValue,
     pub hour24: BooleanValue,
     pub size: NumberValue,
-    icon: OnceCell<Image>,
     levels: Option<Arc<Mutex<[f32; 7]>>>,
     stretch: f32,
-    text: String,
-    lastDisplay: Option<(u16, u16, Option<u16>, bool)>,
+    display: Clock,
 }
 
 impl Watermark {
@@ -65,11 +62,9 @@ impl Watermark {
             ),
             mode,
             clock,
-            icon: OnceCell::new(),
             levels: None,
             stretch: 0.,
-            text: String::new(),
-            lastDisplay: None,
+            display: Clock::default(),
             base,
         }
     }
@@ -100,60 +95,18 @@ impl Watermark {
         if !self.clock.get() {
             return u32::MAX;
         }
-        let seconds = self.seconds.get();
-        let hour24 = self.hour24.get();
-        let now = unsafe { GetLocalTime() };
-        let mut wait = 1000 - now.wMilliseconds as u32;
-        if !seconds {
-            wait += 1000 * 59_u32.saturating_sub(now.wSecond as u32);
-        }
-        let display = (
-            now.wHour,
-            now.wMinute,
-            seconds.then_some(now.wSecond),
-            hour24,
-        );
-        if self.lastDisplay == Some(display) {
-            return wait;
-        }
-        self.lastDisplay = Some(display);
-        let hour = if hour24 {
-            now.wHour
-        } else {
-            (now.wHour + 11) % 12 + 1
-        };
-        let mut text = format!("{hour:02}:{:02}", now.wMinute);
-        if seconds {
-            text.push_str(&format!(":{:02}", now.wSecond));
-        }
-        if !hour24 {
-            text.push_str(if now.wHour < 12 { " AM" } else { " PM" });
-        }
-        if text != self.text {
-            self.text = text;
-            *redraw = true;
-        }
-        wait
+        self.display
+            .update(self.seconds.get(), self.hour24.get(), redraw)
     }
 
     fn draw(&self, e: &Render2D) {
         let d = e.drawing;
         if self.mode.get() == "icon" {
-            let icon = self.icon.get_or_init(|| {
-                Image::from_encoded(Data::new_copy(include_bytes!("../../../assets/grass.ico")))
-                    .expect("Invalid embedded grass.ico")
-            });
             let size = self.size.get();
             let top = (size * 0.875).max(18.);
             let bounds = Rect::new(18., top - size * self.stretch, 18. + size, top + size);
             e.component(Module::Watermark, 0, bounds, || {
-                d.canvas.draw_image_rect_with_sampling_options(
-                    icon,
-                    None,
-                    bounds,
-                    FilterMode::Linear,
-                    &Paint::default(),
-                );
+                d.grass_icon(bounds);
             });
             return;
         }
@@ -162,12 +115,12 @@ impl Watermark {
             d.round(bounds, 12., 0xd00c0d10);
             d.text("Grass Client", 83., 37., 18., 0xffffffff, 0.5);
         });
-        if self.clock.get() && !self.text.is_empty() {
-            let w = d.text(&self.text, 0., 0., 16., 0, 0.) + 32.;
+        if self.clock.get() && !self.display.text.is_empty() {
+            let w = d.text(&self.display.text, 0., 0., 16., 0, 0.) + 32.;
             let bounds = Rect::from_xywh(156., 18., w, 38.);
             e.component(Module::Watermark, 1, bounds, || {
                 d.round(bounds, 12., 0xd00c0d10);
-                d.text(&self.text, 156. + w / 2., 37., 16., 0xfffafafd, 0.5);
+                d.text(&self.display.text, 156. + w / 2., 37., 16., 0xfffafafd, 0.5);
             });
         }
     }

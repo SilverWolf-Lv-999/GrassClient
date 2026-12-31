@@ -156,6 +156,23 @@ pub fn ink(color: u32) -> Paint {
 }
 
 impl Drawing<'_> {
+    pub fn grass_icon(&self, bounds: Rect) {
+        static ICON: std::sync::OnceLock<skia_safe::Image> = std::sync::OnceLock::new();
+        let icon = ICON.get_or_init(|| {
+            skia_safe::Image::from_encoded(skia_safe::Data::new_copy(include_bytes!(
+                "../../assets/grass.ico"
+            )))
+            .expect("Invalid embedded grass.ico")
+        });
+        self.canvas.draw_image_rect_with_sampling_options(
+            icon,
+            None,
+            bounds,
+            skia_safe::FilterMode::Linear,
+            &Paint::default(),
+        );
+    }
+
     pub fn panel(&self, rect: Rect, radius: f32, color: u32, glow: f32) {
         let mut shadow = ink(0x70000000);
         shadow.set_mask_filter(MaskFilter::blur(BlurStyle::Normal, 9., true));

@@ -2,6 +2,60 @@ use super::*;
 use skia_safe::Contains;
 
 #[test]
+fn idle_capsule_draws_the_brand_and_schedules_the_local_clock() -> anyhow::Result<()> {
+    use crate::modules::{Module, ModulesManager, events::ClientTick};
+    let mut modules = ModulesManager::default();
+    modules.toggle(Module::DynamicIsLand);
+    let tick = modules.island.listeners().tick.unwrap();
+    let wait = tick(
+        &mut modules,
+        &mut ClientTick {
+            now: Instant::now(),
+            redraw: &mut false,
+        },
+    );
+    assert!((1..=60_000).contains(&wait));
+    let island = &modules.island;
+    assert!(island.dirty);
+    let (hour, minute) = island.clock.text.split_once(':').unwrap();
+    assert_eq!((hour.len(), minute.len()), (2, 2));
+    assert!(hour.parse::<u8>()? < 24 && minute.parse::<u8>()? < 60);
+    let fonts = crate::utility::drawing_utility::Fonts::load()?;
+    for scale in [1., 1.25, 1.5, 2.] {
+        let mut surface =
+            skia_safe::surfaces::raster_n32_premul(((220. * scale) as i32, (80. * scale) as i32))
+                .unwrap();
+        let canvas = surface.canvas();
+        canvas.clear(skia_safe::Color::from_argb(255, 39, 42, 54));
+        canvas.scale((scale, scale));
+        canvas.translate((0., -8.));
+        let (face, _) = island.frame(220.);
+        island.draw(
+            &Drawing {
+                canvas,
+                fonts: &fonts,
+            },
+            face,
+            &modules.lyrics,
+            0xff66d6ac,
+        );
+        let pixels = canvas.peek_pixels().unwrap();
+        let lit = |left: f32, right: f32| {
+            ((left * scale) as i32..(right * scale) as i32).any(|x| {
+                ((30. * scale) as i32..(50. * scale) as i32).any(|y| {
+                    let c = pixels.get_color((x, y));
+                    c.r().max(c.g()).max(c.b()) > 110
+                })
+            })
+        };
+        assert!(lit(36., 54.) && lit(59., 131.) && lit(145., 183.));
+        assert!(!lit(34., 37.) && !lit(53., 57.));
+        assert!(!lit(136., 143.));
+    }
+    Ok(())
+}
+
+#[test]
 fn hover_reopens_the_track_after_leaving_another_page() {
     for index in [1, 2] {
         let mut island = DynamicIsLand::new();
