@@ -37,6 +37,10 @@ Run these commands in PowerShell from the repository root.
 
 With no arguments, [build.ps1](build.ps1) runs `cargo build --release`. To run the tests, use `.\build.ps1 test`.
 
+## Icon credits
+
+GrassClient uses icons from [Game-Icon-Pack](https://github.com/Nieobie/Game-Icon-Pack) by [Nieobie](https://space.bilibili.com/3493118095657529) (Bilibili).
+
 ## License
 
 GrassClient is licensed under the [Apache License 2.0](LICENSE).

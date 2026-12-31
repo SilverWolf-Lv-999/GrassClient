@@ -37,6 +37,10 @@
 
 [build.ps1](build.ps1) 默认执行 `cargo build --release`。如需运行测试，执行 `.\build.ps1 test`。
 
+## 图标来源
+
+GrassClient 使用的图标来自 Nieobie 的 [Game-Icon-Pack](https://github.com/Nieobie/Game-Icon-Pack) 仓库。欢迎访问[作者的 Bilibili 主页](https://space.bilibili.com/3493118095657529)。
+
 ## 许可证
 
 GrassClient 采用 [Apache License 2.0](LICENSE) 许可证。
