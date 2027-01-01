@@ -519,6 +519,7 @@ impl Ui {
                             if let Some(error) = match module {
                                 Module::WebProtect => self.modules.webProtect.error,
                                 Module::ProgramPlus => self.modules.programPlus.error,
+                                Module::Protection => self.modules.protection.error.as_deref(),
                                 _ => None,
                             } {
                                 d.text(error, 307., mid, 14., 0xffffa9a9, 0.);

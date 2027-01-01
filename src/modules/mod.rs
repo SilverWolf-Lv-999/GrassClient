@@ -8,6 +8,7 @@ mod misc;
 mod module_base;
 mod modules_manager;
 mod other;
+pub(crate) use other::{launched_protected, take_relaunch};
 mod render;
 mod web;
 

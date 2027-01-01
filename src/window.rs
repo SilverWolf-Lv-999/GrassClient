@@ -141,6 +141,12 @@ pub fn run() -> Result<()> {
         );
         let mut ui = Ui::default();
         ui.load_config(&config);
+        // A protected instance is created by the Protection module. Keep the
+        // module enabled even when the parent exited before its config flush.
+        if crate::modules::launched_protected() {
+            ui.modules.set_enabled(Module::Protection, true);
+            ui.configChanged = true;
+        }
         ui.visible = true;
         let mut message = MSG::default();
         let mut shown = false;
@@ -398,12 +404,18 @@ pub fn run() -> Result<()> {
                         }
                     }
                 }
-                if ui.configChanged && (ui.held.is_none() || ui.exitRequested || !ui.visible) {
+                let relaunch = crate::modules::take_relaunch();
+                if (ui.configChanged && (ui.held.is_none() || ui.exitRequested || !ui.visible))
+                    || (relaunch && ui.configChanged)
+                {
                     ui.configChanged = false;
                     if config.save(&ui.modules, &ui.preferences).is_err() {
                         ui.bindError = Some("Could not save settings");
                         ui.dirty = true;
                     }
+                }
+                if relaunch {
+                    break 'display;
                 }
                 if ui.exitRequested {
                     break 'display;

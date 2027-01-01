@@ -3,7 +3,7 @@ use super::{
     Category, ModuleBase, ModuleEvent, ModuleLifecycle,
     app::{ArrayList, Watermark},
     misc::ClickGui,
-    other::ProgramPlus,
+    other::{ProgramPlus, Protection},
     render::{
         Crosshair, DynamicIsLand, HideRender, InputStyle, Keystrokes, Lyrics, Mouse, Notifcation,
     },
@@ -90,6 +90,7 @@ register_modules! {
     autoReply: AutoReply(),
     hideRender: HideRender(),
     programPlus: ProgramPlus(),
+    protection: Protection(),
 }
 
 impl ModulesManager {
