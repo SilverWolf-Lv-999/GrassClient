@@ -12,6 +12,7 @@ pub(crate) use other::{launched_protected, take_relaunch};
 mod render;
 mod web;
 
+pub(crate) use app::StageManage;
 pub use module_base::ModuleBase;
 use module_base::ModuleLifecycle;
 pub use modules_manager::{Module, ModulesManager};

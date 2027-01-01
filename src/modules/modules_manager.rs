@@ -1,7 +1,7 @@
 use super::events::EventBus;
 use super::{
     Category, ModuleBase, ModuleEvent, ModuleLifecycle,
-    app::{ArrayList, Watermark},
+    app::{ArrayList, StageManage, Watermark},
     misc::ClickGui,
     other::{ProgramPlus, Protection},
     render::{
@@ -79,6 +79,7 @@ register_modules! {
     input;
     watermark: Watermark(),
     arrayList: ArrayList(),
+    stageManage: StageManage(),
     crosshair: Crosshair(),
     keystrokes: Keystrokes(&input),
     mouse: Mouse(&input),

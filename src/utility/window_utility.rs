@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use windows::{
     Win32::{
         Foundation::{CloseHandle, HWND},
@@ -9,7 +10,7 @@ use windows::{
     core::PWSTR,
 };
 
-pub fn process_name(hwnd: HWND) -> Option<String> {
+pub fn process_path(hwnd: HWND) -> Option<PathBuf> {
     unsafe {
         let mut pid = 0;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
@@ -29,6 +30,11 @@ pub fn process_name(hwnd: HWND) -> Option<String> {
             return None;
         }
         let path = String::from_utf16_lossy(&path[..size as usize]);
-        Some(path.rsplit('\\').next()?.to_ascii_lowercase())
+        Some(PathBuf::from(path))
     }
+}
+
+pub fn process_name(hwnd: HWND) -> Option<String> {
+    let path = process_path(hwnd)?;
+    Some(path.file_name()?.to_str()?.to_ascii_lowercase())
 }

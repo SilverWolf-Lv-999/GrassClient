@@ -1,4 +1,5 @@
 mod island;
+mod stage;
 mod tray;
 
 use crate::{
@@ -11,6 +12,7 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use island::IslandWindow;
 use skia_safe::Point;
+use stage::StageWindow;
 use std::path::PathBuf;
 use tray::{TASKBAR_CREATED, TRAY_ACTION, TRAY_EVENT, Tray};
 use windows::{
@@ -76,8 +78,15 @@ pub fn run() -> Result<()> {
         let instance = GetModuleHandleW(None)?.into();
         let class = w!("GrassClient.Window");
         let island_class = w!("GrassClient.Island");
+        let stage_class = w!("GrassClient.Stage");
+        let stage_thumb_class = w!("GrassClient.StageThumbs");
         let icon = LoadIconW(Some(instance), PCWSTR(std::ptr::without_provenance(1)))?;
-        for (name, style) in [(class, Default::default()), (island_class, CS_DBLCLKS)] {
+        for (name, style) in [
+            (class, Default::default()),
+            (island_class, CS_DBLCLKS),
+            (stage_class, Default::default()),
+            (stage_thumb_class, Default::default()),
+        ] {
             ensure!(
                 RegisterClassW(&WNDCLASSW {
                     style,
@@ -110,6 +119,7 @@ pub fn run() -> Result<()> {
         )?;
         SetLayeredWindowAttributes(hud, COLORREF(0), 255, LWA_ALPHA)?;
         let mut island = IslandWindow::new(island_class, instance)?;
+        let mut stage = StageWindow::new(stage_class, stage_thumb_class, instance)?;
         let gui = CreateWindowExW(
             style | WS_EX_TOOLWINDOW,
             class,
@@ -125,7 +135,7 @@ pub fn run() -> Result<()> {
             None,
         )?;
         let disabled = 1i32;
-        for window in [hud, island.hwnd, gui] {
+        for window in [hud, island.hwnd, stage.hwnd, stage.thumb_hwnd, gui] {
             let _ = DwmSetWindowAttribute(
                 window,
                 DWMWA_TRANSITIONS_FORCEDISABLED,
@@ -198,6 +208,8 @@ pub fn run() -> Result<()> {
             )?;
             let mut overlay = graphics.layer(hud, w, h)?;
             island.hide();
+            stage.hide();
+            ui.modules.stageManage.set_pointer(None);
             let mut menu = graphics.layer(gui, gw, gh)?;
             ui.redrawHud = true;
             ui.dirty = true;
@@ -243,7 +255,12 @@ pub fn run() -> Result<()> {
                                 ui.activate(Action::Toggle(Module::DynamicIsLand));
                             }
                         }
-                        WM_APP if wp == WM_CLOSE as usize => ui.activate(Action::Close),
+                        WM_APP
+                            if (message.hwnd == gui || message.hwnd == hud)
+                                && wp == WM_CLOSE as usize =>
+                        {
+                            ui.activate(Action::Close);
+                        }
                         WM_APP if message.hwnd == gui && wp == WM_KILLFOCUS as usize => {
                             ui.editing = None;
                             ui.binding = false;
@@ -353,6 +370,12 @@ pub fn run() -> Result<()> {
                             let point =
                                 (lp as i16 as f32 / scale, (lp >> 16) as i16 as f32 / scale);
                             island.mouse(&mut ui, message.message, point);
+                        }
+                        WM_MOUSEMOVE | WM_MOUSELEAVE | WM_LBUTTONDOWN | WM_LBUTTONDBLCLK
+                            if message.hwnd == stage.hwnd =>
+                        {
+                            let point = (lp as i16 as f32, (lp >> 16) as i16 as f32);
+                            stage.mouse(&mut ui, message.message, point, scale);
                         }
                         WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_RBUTTONDOWN if message.hwnd == gui => {
                             ui.pointer = Point::new(
@@ -508,6 +531,7 @@ pub fn run() -> Result<()> {
                     ui.dirty |= ui.modules.webProtect.changed();
                 }
                 island.update(&mut ui, &mut graphics, &fonts, w, scale)?;
+                stage.update(&mut ui, &mut graphics, &fonts, w, h, scale)?;
                 if ui.binding || ui.modules.has_binds() {
                     wait = wait.min(16);
                 }
@@ -560,6 +584,9 @@ pub fn run() -> Result<()> {
         let _ = DestroyWindow(gui);
         island.hide();
         let _ = DestroyWindow(island.hwnd);
+        stage.hide();
+        let _ = DestroyWindow(stage.hwnd);
+        let _ = DestroyWindow(stage.thumb_hwnd);
         let _ = DestroyWindow(hud);
         Ok(())
     }

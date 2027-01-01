@@ -10,12 +10,15 @@ fn registration_and_global_search() {
     assert_eq!(
         Module::ALL.map(|id| modules[id].is_enabled()),
         [
-            true, true, true, false, false, false, true, false, false, false, false, false, false,
-            false
+            true, true, false, true, false, false, false, true, false, false, false, false, false,
+            false, false
         ]
     );
     for (category, expected) in [
-        (Category::App, &[Module::Watermark, Module::ArrayList][..]),
+        (
+            Category::App,
+            &[Module::Watermark, Module::ArrayList, Module::StageManage][..],
+        ),
         (Category::Misc, &[Module::ClickGui]),
         (
             Category::Render,
@@ -94,6 +97,7 @@ fn binds_survive_restart_without_resetting_other_settings() {
     modules.lyrics.glow.set(true);
     assert!(!modules.island.noti.get());
     modules.island.noti.set(true);
+    modules.stageManage.direction.set("right");
     modules.set_bind(Module::Lyrics, Some(0x75)).unwrap();
     let prefs = crate::common::config::Preferences::default();
     prefs.keepBackground.set(false);
@@ -113,6 +117,7 @@ fn binds_survive_restart_without_resetting_other_settings() {
     assert!(restored.lyrics.translation.get());
     assert!(restored.lyrics.glow.get());
     assert!(restored.island.noti.get());
+    assert_eq!(restored.stageManage.direction.get(), "right");
     std::fs::write(
         &file,
         "LyricsColor=FFF7FF\nWatermarkMode=invalid\nClock24Hour=0\n",
