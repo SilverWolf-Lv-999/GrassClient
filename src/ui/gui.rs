@@ -561,6 +561,11 @@ impl Ui {
                             };
                             let on = value.get();
                             d.text(label, 166., mid, 16., WHITE, 0.);
+                            if key == "ForceAdmin"
+                                && let Some(error) = &self.forceAdminError
+                            {
+                                d.text(error, 307., mid, 14., 0xffffa9a9, 0.);
+                            }
                             self.switches.get(key).map_or(on as u8 as f32, |(_, t)| *t)
                         }
                         _ => unreachable!(),

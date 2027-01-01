@@ -111,6 +111,8 @@ pub struct Ui {
     pub binding: bool,
     pub configChanged: bool,
     pub bindError: Option<&'static str>,
+    pub forceAdminPending: bool,
+    pub forceAdminError: Option<String>,
     icons: Icons,
     accent: usize,
     pub modules: ModulesManager,
@@ -153,6 +155,8 @@ impl Default for Ui {
             binding: false,
             configChanged: false,
             bindError: None,
+            forceAdminPending: false,
+            forceAdminError: None,
             icons: Icons::default(),
             accent: 0,
             modules,
@@ -395,6 +399,10 @@ impl Ui {
                     if self.list.is_none() {
                         if key == "PowerToysSearch" {
                             self.modules.programPlus.sync();
+                        }
+                        if key == "ForceAdmin" {
+                            self.forceAdminPending = value.get();
+                            self.forceAdminError = None;
                         }
                         self.switches
                             .entry(key)

@@ -293,6 +293,31 @@ fn close_respects_background_setting() {
 }
 
 #[test]
+fn force_admin_switch_is_on_profiles_page_and_persists() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = ClientConfig(dir.path().join("binds.ini"));
+    let mut ui = Ui::default();
+    ui.activate(Action::Tab(Page::Profiles));
+    assert!(
+        ui.preferences
+            .profiles
+            .visible()
+            .any(|setting| setting.key == "ForceAdmin" && setting.name == "Force Admin")
+    );
+    assert!(!ui.preferences.forceAdmin.get());
+    ui.activate(Action::Switch("ForceAdmin"));
+    assert!(ui.preferences.forceAdmin.get());
+    assert!(ui.forceAdminPending);
+    assert!(ui.configChanged);
+    config.save(&ui.modules, &ui.preferences).unwrap();
+
+    let mut restored = Ui::default();
+    restored.load_config(&config);
+    assert!(restored.preferences.forceAdmin.get());
+    assert!(!restored.forceAdminPending);
+}
+
+#[test]
 fn animated_navigation_and_slider_tracking_settle() {
     use crate::utility::drawing_utility::{Drawing, Fonts};
     let mut surface = skia_safe::surfaces::raster_n32_premul((920, 604)).unwrap();

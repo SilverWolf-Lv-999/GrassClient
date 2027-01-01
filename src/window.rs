@@ -147,6 +147,23 @@ pub fn run() -> Result<()> {
             ui.modules.set_enabled(Module::Protection, true);
             ui.configChanged = true;
         }
+        // Force Admin is a launch preference. Elevate a fresh instance before
+        // the first frame when the saved setting is on.
+        if ui.preferences.forceAdmin.get() && !crate::utility::admin_utility::is_elevated() {
+            match crate::utility::admin_utility::relaunch_as_admin() {
+                Ok(()) => {
+                    if ui.configChanged {
+                        let _ = config.save(&ui.modules, &ui.preferences);
+                    }
+                    return Ok(());
+                }
+                Err(error) => {
+                    ui.preferences.forceAdmin.set(false);
+                    ui.forceAdminError = Some(error);
+                    ui.configChanged = true;
+                }
+            }
+        }
         ui.visible = true;
         let mut message = MSG::default();
         let mut shown = false;
@@ -404,6 +421,32 @@ pub fn run() -> Result<()> {
                         }
                     }
                 }
+                let mut force_admin_relaunch = false;
+                if ui.forceAdminPending {
+                    ui.forceAdminPending = false;
+                    ui.configChanged = true;
+                    ui.dirty = true;
+                    if ui.preferences.forceAdmin.get()
+                        && !crate::utility::admin_utility::is_elevated()
+                    {
+                        // Save the switch first so the elevated instance starts
+                        // with Force Admin enabled instead of racing the parent.
+                        if config.save(&ui.modules, &ui.preferences).is_err() {
+                            ui.preferences.forceAdmin.set(false);
+                            ui.forceAdminError = Some("Could not save settings".to_owned());
+                        } else {
+                            ui.configChanged = false;
+                            match crate::utility::admin_utility::relaunch_as_admin() {
+                                Ok(()) => force_admin_relaunch = true,
+                                Err(error) => {
+                                    ui.preferences.forceAdmin.set(false);
+                                    ui.forceAdminError = Some(error);
+                                    ui.configChanged = true;
+                                }
+                            }
+                        }
+                    }
+                }
                 let relaunch = crate::modules::take_relaunch();
                 if (ui.configChanged && (ui.held.is_none() || ui.exitRequested || !ui.visible))
                     || (relaunch && ui.configChanged)
@@ -414,7 +457,7 @@ pub fn run() -> Result<()> {
                         ui.dirty = true;
                     }
                 }
-                if relaunch {
+                if relaunch || force_admin_relaunch {
                     break 'display;
                 }
                 if ui.exitRequested {

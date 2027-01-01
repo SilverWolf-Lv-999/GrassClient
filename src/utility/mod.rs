@@ -1,3 +1,4 @@
+pub mod admin_utility;
 pub mod animation_utility;
 pub mod crypto_utility;
 pub mod drawing_utility;

@@ -285,7 +285,8 @@ fn gpu_layers_and_input() -> Result<()> {
         hit(&mut ui, 838., 217.),
         Some(Action::Switch("KeepBackground"))
     );
-    for y in [281., 360., 439., 518.] {
+    assert_eq!(hit(&mut ui, 838., 291.), Some(Action::Switch("ForceAdmin")));
+    for y in [360., 439., 518.] {
         assert_eq!(hit(&mut ui, 512., y), None);
     }
     ui.activate(Action::Toggle(Module::Keystrokes));
@@ -416,7 +417,7 @@ fn gpu_layers_and_input() -> Result<()> {
     ui.activate(Action::Tab(Page::Profiles));
     ui.pointer = Point::new(-1., -1.);
     render(&mut ui);
-    assert_eq!(hit(&mut ui, 700., 291.), Some(Action::Slider("TestSpeed")));
+    assert_eq!(hit(&mut ui, 700., 365.), Some(Action::Slider("TestSpeed")));
     ui.held = ui.hit();
     ui.move_slider();
     ui.held = None;

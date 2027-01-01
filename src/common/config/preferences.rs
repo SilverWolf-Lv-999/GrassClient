@@ -7,6 +7,7 @@ pub struct Preferences {
     pub theme: Settings,
     pub profiles: Settings,
     pub keepBackground: BooleanValue,
+    pub forceAdmin: BooleanValue,
     pub tiltEnabled: BooleanValue,
     pub glowEnabled: BooleanValue,
     pub tiltStrength: NumberValue,
@@ -25,6 +26,7 @@ impl Default for Preferences {
                 "Keep Running in Background",
                 BooleanValue::new(true),
             ),
+            forceAdmin: profiles.register("ForceAdmin", "Force Admin", BooleanValue::new(false)),
             tiltEnabled: theme.register("PanelTilt", "Panel tilt", BooleanValue::new(true)),
             tiltStrength: theme.register(
                 "TiltStrength",
