@@ -16,11 +16,16 @@ fn settings<'a>(
     modules: &'a ModulesManager,
     prefs: &'a Preferences,
 ) -> impl Iterator<Item = &'a Setting> {
-    prefs.profiles.iter().chain(prefs.theme.iter()).chain(
-        Module::ALL
-            .into_iter()
-            .flat_map(move |id| modules[id].settings.iter()),
-    )
+    prefs
+        .profiles
+        .iter()
+        .chain(prefs.theme.iter())
+        .chain(prefs.ai.settings.iter())
+        .chain(
+            Module::ALL
+                .into_iter()
+                .flat_map(move |id| modules[id].settings.iter()),
+        )
 }
 
 impl ClientConfig {
@@ -75,6 +80,7 @@ impl ClientConfig {
                 Value::Bind(_) => {}
             }
         }
+        modules.autoReply.sync_config(prefs.ai.snapshot());
         let keys = Module::ALL.map(|id| {
             let entry = &modules[id];
             match values.get(entry.name).and_then(|v| v.parse::<u16>().ok()) {

@@ -1,7 +1,9 @@
+use crate::common::ai::AiSettings;
 use crate::common::value::{BooleanValue, NumberValue, Settings};
 
 #[allow(non_snake_case)]
 pub struct Preferences {
+    pub ai: AiSettings,
     pub theme: Settings,
     pub profiles: Settings,
     pub keepBackground: BooleanValue,
@@ -14,6 +16,7 @@ pub struct Preferences {
 
 impl Default for Preferences {
     fn default() -> Self {
+        let ai = AiSettings::default();
         let mut theme = Settings::default();
         let mut profiles = Settings::default();
         Self {
@@ -39,6 +42,7 @@ impl Default for Preferences {
                 "Panel opacity",
                 NumberValue::new(91., 60.0..=100., 1., "%"),
             ),
+            ai,
             theme,
             profiles,
         }

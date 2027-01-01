@@ -439,6 +439,9 @@ pub fn run() -> Result<()> {
                 }
                 let dragging = island.poll_drag(&mut ui);
                 let mut wait = ui.modules.post_tick(&mut ui.redrawHud);
+                if ui.modules.autoReply.changed() {
+                    ui.dirty = true;
+                }
                 if dragging {
                     wait = wait.min(80);
                 }

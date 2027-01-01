@@ -19,17 +19,19 @@ use std::time::Instant;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Page {
     Category(Category),
+    Ai,
     Theme,
     Profiles,
 }
 
 impl Page {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::Category(Category::App),
         Self::Category(Category::Misc),
         Self::Category(Category::Render),
         Self::Category(Category::Other),
         Self::Category(Category::Web),
+        Self::Ai,
         Self::Theme,
         Self::Profiles,
     ];
@@ -37,8 +39,9 @@ impl Page {
     fn name(self) -> &'static str {
         match self {
             Self::Category(category) => category.name(),
+            Self::Ai => "AI",
             Self::Theme => "Theme",
-            Self::Profiles => "Profies",
+            Self::Profiles => "Profiles",
         }
     }
 }
@@ -48,6 +51,7 @@ pub enum Action {
     Tab(Page),
     Toggle(Module),
     Options(Module),
+    AutoReplyAccount,
     Back,
     Bind,
     ClearBind,
@@ -158,6 +162,7 @@ impl Default for Ui {
             lastFrame: Instant::now(),
         };
         ui.activate(Action::Tab(ui.tab));
+        ui.sync_ai();
         ui
     }
 }
@@ -165,6 +170,7 @@ impl Default for Ui {
 impl Ui {
     pub fn load_config(&mut self, config: &ClientConfig) {
         config.load(&mut self.modules, &self.preferences);
+        self.sync_ai();
         self.transitions = Module::ALL.map(|id| self.modules[id].is_enabled() as u8 as f32);
     }
 
@@ -178,10 +184,17 @@ impl Ui {
         }
         match (self.detail, self.tab) {
             (Some(module), _) => Some(&self.modules[module].settings),
+            (_, Page::Ai) => Some(&self.preferences.ai.settings),
             (_, Page::Theme) => Some(&self.preferences.theme),
             (_, Page::Profiles) => Some(&self.preferences.profiles),
             _ => None,
         }
+    }
+
+    fn sync_ai(&mut self) {
+        self.modules
+            .autoReply
+            .sync_config(self.preferences.ai.snapshot());
     }
 
     pub fn hit(&self) -> Option<Region> {
@@ -276,6 +289,7 @@ impl Ui {
     }
 
     pub fn activate(&mut self, action: Action) {
+        self.sync_ai();
         if let Action::Input(c) = action
             && self.editing.is_some()
         {
@@ -310,6 +324,9 @@ impl Ui {
                 }
             },
             Action::Options(module) => self.detail = Some(module),
+            Action::AutoReplyAccount => {
+                self.modules.autoReply.toggle_account();
+            }
             Action::ClearBind => {
                 if self.list.is_none() {
                     self.bind_key(windows::Win32::UI::Input::KeyboardAndMouse::VK_DELETE.0)
@@ -363,6 +380,9 @@ impl Ui {
                     && mode.set(option)
                     && self.list.is_none()
                 {
+                    if key == "AIProvider" {
+                        self.preferences.ai.apply_provider_default(option);
+                    }
                     self.redrawHud |= self.detail.is_some();
                     self.configChanged = true;
                 }
@@ -420,6 +440,7 @@ impl Ui {
             }
         }
         self.dirty = true;
+        self.sync_ai();
     }
 
     pub fn island(&self, d: &crate::utility::drawing_utility::Drawing, bounds: Rect) {

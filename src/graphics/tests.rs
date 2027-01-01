@@ -280,11 +280,12 @@ fn gpu_layers_and_input() -> Result<()> {
     ui.activate(Action::Tab(Page::Profiles));
     ui.pointer = Point::new(-1., -1.);
     render(&mut ui);
+    assert_eq!(hit(&mut ui, 760., 143.), Some(Action::Tab(Page::Ai)));
     assert_eq!(
-        hit(&mut ui, 838., 143.),
+        hit(&mut ui, 838., 217.),
         Some(Action::Switch("KeepBackground"))
     );
-    for y in [202., 281., 360., 439., 518.] {
+    for y in [281., 360., 439., 518.] {
         assert_eq!(hit(&mut ui, 512., y), None);
     }
     ui.activate(Action::Toggle(Module::Keystrokes));
@@ -391,7 +392,13 @@ fn gpu_layers_and_input() -> Result<()> {
             hit(
                 &mut ui,
                 780.,
-                if id == Module::Lyrics { 185. } else { 215. }
+                if id == Module::Lyrics {
+                    185.
+                } else if id == Module::AutoReply {
+                    250.
+                } else {
+                    215.
+                }
             ),
             Some(Action::Bind)
         );
@@ -409,7 +416,7 @@ fn gpu_layers_and_input() -> Result<()> {
     ui.activate(Action::Tab(Page::Profiles));
     ui.pointer = Point::new(-1., -1.);
     render(&mut ui);
-    assert_eq!(hit(&mut ui, 700., 231.), Some(Action::Slider("TestSpeed")));
+    assert_eq!(hit(&mut ui, 700., 291.), Some(Action::Slider("TestSpeed")));
     ui.held = ui.hit();
     ui.move_slider();
     ui.held = None;

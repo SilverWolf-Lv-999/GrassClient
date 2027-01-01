@@ -7,7 +7,7 @@ use super::{
     render::{
         Crosshair, DynamicIsLand, HideRender, InputStyle, Keystrokes, Lyrics, Mouse, Notifcation,
     },
-    web::WebProtect,
+    web::{AutoReply, WebProtect},
 };
 use std::ops::Index;
 
@@ -87,6 +87,7 @@ register_modules! {
     lyrics: Lyrics(),
     island: DynamicIsLand(),
     webProtect: WebProtect(),
+    autoReply: AutoReply(),
     hideRender: HideRender(),
     programPlus: ProgramPlus(),
 }

@@ -89,7 +89,7 @@ impl Ui {
         let accent = ACCENTS[self.accent];
         let tint = accent & 0x00ffffff;
         for (i, page) in Page::ALL.into_iter().enumerate() {
-            let y = 61. + i as f32 * 75. + if i >= 5 { 14. } else { 0. };
+            let y = 61. + i as f32 * 65. + if i >= 5 { 14. } else { 0. };
             let selected = self.tab == page;
             let state = controls.button(
                 Rect::from_xywh(28., y - 22., 88., 72.),
@@ -123,7 +123,7 @@ impl Ui {
             d.symbol(&self.icons.pages[i], 72., y, 20., color);
             d.text(page.name(), 72., y + 31., 14., color, 0.5);
         }
-        d.line((44., 420.), (100., 420.), 1., 0x26ffffff);
+        d.line((44., 365.), (100., 365.), 1., 0x26ffffff);
         controls.regions.push(Region {
             bounds: Rect::from_xywh(148., 29., 730., 68.),
             action: Action::Drag,
@@ -160,7 +160,7 @@ impl Ui {
             d.text("Grass Client", 163., 63., 22., WHITE, 0.);
             d.line((302., 54.), (302., 72.), 1., 0x40ffffff);
             d.text(self.tab.name(), 321., 63., 17., accent, 0.);
-            if !matches!(self.tab, Page::Theme | Page::Profiles) {
+            if !matches!(self.tab, Page::Ai | Page::Theme | Page::Profiles) {
                 let search = Rect::from_xywh(515., 44., 246., 38.);
                 let state = controls.button(search, Action::Search, self.searching);
                 d.round(
@@ -237,6 +237,11 @@ impl Ui {
             }
         } else if let Some(module) = self.detail {
             rows.push((self.modules[module].name, Action::Toggle(module), None));
+            if module == Module::AutoReply {
+                rows.push(("Bilibili account", Action::AutoReplyAccount, None));
+            }
+        } else if self.tab == Page::Profiles {
+            rows.push(("AI API", Action::Tab(Page::Ai), None));
         }
         if let Some(settings) = settings {
             for setting in settings.visible() {
@@ -318,15 +323,22 @@ impl Ui {
             }
         }
         let extra = 90.;
+        let account_extra =
+            if self.detail == Some(Module::AutoReply) && self.modules.autoReply.qr().is_some() {
+                176.
+            } else {
+                0.
+            };
         let available = if self.list.is_some() { 350. } else { 462. };
-        height = height.min((available - colors as f32 * extra) / rows.len() as f32);
+        height =
+            height.min((available - colors as f32 * extra - account_extra) / rows.len() as f32);
         let mut cursor = top;
         for (index, (label, action, setting)) in rows.iter().copied().enumerate() {
             let y = cursor;
-            let height = if matches!(action, Action::Color(_)) {
-                height + extra
-            } else {
-                height
+            let height = match action {
+                Action::Color(_) => height + extra,
+                Action::AutoReplyAccount => height + account_extra,
+                _ => height,
             };
             cursor += height;
             let mid = y + height * 0.5;
@@ -353,6 +365,74 @@ impl Ui {
                 0.
             };
             match action {
+                Action::Tab(page) => {
+                    d.text(label, 166., mid, 16., WHITE, 0.);
+                    d.text(page.name(), 818., mid, 15., accent, 1.);
+                    d.icon("\u{e76c}", 846., mid, 14., accent);
+                }
+                Action::AutoReplyAccount => {
+                    let auto = &self.modules.autoReply;
+                    let qr = auto.qr();
+                    let status_color = if auto.error() { 0xffffa9a9 } else { accent };
+                    d.canvas.save();
+                    d.canvas
+                        .clip_rect(Rect::from_xywh(166., y, 520., height), None, true);
+                    d.text(
+                        "Bilibili account",
+                        166.,
+                        mid - if qr.is_some() { 22. } else { 10. },
+                        16.,
+                        WHITE,
+                        0.,
+                    );
+                    d.text(
+                        auto.status(),
+                        166.,
+                        mid + if qr.is_some() { 2. } else { 11. },
+                        14.,
+                        status_color,
+                        0.,
+                    );
+                    d.canvas.restore();
+                    if let Some((dark, width)) = qr {
+                        let box_x = 708.;
+                        let box_y = mid - 78.;
+                        d.round(Rect::from_xywh(box_x, box_y, 152., 152.), 10., 0xfff5f5f8);
+                        let cell = 136. / width as f32;
+                        for (index, cell_on) in dark.iter().copied().enumerate() {
+                            if cell_on {
+                                let x = box_x + 8. + (index % width) as f32 * cell;
+                                let y = box_y + 8. + (index / width) as f32 * cell;
+                                d.canvas.draw_rect(
+                                    Rect::from_xywh(x, y, cell + 0.15, cell + 0.15),
+                                    &ink(0xff111116),
+                                );
+                            }
+                        }
+                    }
+                    let button = if qr.is_some() {
+                        Rect::from_xywh(166., mid + 30., 118., 34.)
+                    } else {
+                        Rect::from_xywh(752., mid - 17., 100., 34.)
+                    };
+                    let state = controls.button(button, Action::AutoReplyAccount, false);
+                    d.round(button, 11., blend(accent, 0x66ffffff, state.hover * 0.4));
+                    let button_label = if auto.logged_in() {
+                        "Log out"
+                    } else if auto.login_active() {
+                        "Cancel"
+                    } else {
+                        "Log in"
+                    };
+                    d.text(
+                        button_label,
+                        button.center_x(),
+                        button.center_y(),
+                        14.,
+                        0xff121218,
+                        0.5,
+                    );
+                }
                 Action::List(key) => {
                     if key == "WebProtectProfiles" {
                         let (status, limited) = self.modules.webProtect.status();
@@ -395,11 +475,21 @@ impl Ui {
                     d.text(label, 166., mid, 16., WHITE, 0.);
                     let active = self.editing == Some(key);
                     let text = value.get();
-                    let bounds = Rect::from_xywh(330., mid - 20., 536., 40.);
+                    let editor_height = (height - 6.).clamp(26., 40.);
+                    let bounds =
+                        Rect::from_xywh(330., mid - editor_height * 0.5, 536., editor_height);
                     d.round(bounds, 10., if active { 0xc0000000 } else { 0x86000000 });
                     d.canvas.save();
-                    d.canvas
-                        .clip_rect(Rect::from_xywh(342., mid - 18., 512., 36.), None, true);
+                    d.canvas.clip_rect(
+                        Rect::from_xywh(
+                            342.,
+                            mid - editor_height * 0.5 + 2.,
+                            512.,
+                            editor_height - 4.,
+                        ),
+                        None,
+                        true,
+                    );
                     if text.is_empty() && !active {
                         d.text("Click to enter text", 343., mid, 15., MUTED, 0.);
                     } else {

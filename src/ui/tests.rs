@@ -153,6 +153,44 @@ fn settings_update_module_state_and_hud_independently() {
 }
 
 #[test]
+fn ai_page_exposes_custom_endpoint_and_persists_provider_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = ClientConfig(dir.path().join("binds.ini"));
+    let mut ui = Ui::default();
+    ui.activate(Action::Tab(Page::Ai));
+    ui.activate(Action::Select("AIProvider", "DeepSeek"));
+    assert_eq!(ui.preferences.ai.model.get(), "deepseek-chat");
+    assert!(
+        !ui.preferences
+            .ai
+            .settings
+            .visible()
+            .any(|setting| setting.key == "AIApiEndpoint")
+    );
+    ui.activate(Action::Select("AIProvider", "Custom"));
+    assert!(
+        ui.preferences
+            .ai
+            .settings
+            .visible()
+            .any(|setting| setting.key == "AIApiEndpoint")
+    );
+    ui.preferences.ai.apiKey.set("test-key");
+    ui.preferences.ai.model.set("custom-model");
+    ui.preferences.ai.apiEndpoint.set("https://example.com/v1");
+    config.save(&ui.modules, &ui.preferences).unwrap();
+    let mut restored = Ui::default();
+    restored.load_config(&config);
+    assert_eq!(restored.preferences.ai.provider.get(), "Custom");
+    assert_eq!(restored.preferences.ai.apiKey.get(), "test-key");
+    assert_eq!(restored.preferences.ai.model.get(), "custom-model");
+    assert_eq!(
+        restored.preferences.ai.apiEndpoint.get(),
+        "https://example.com/v1"
+    );
+}
+
+#[test]
 fn capture_rebind_clear_and_cancel() {
     use windows::Win32::UI::Input::KeyboardAndMouse::*;
     let mut ui = Ui::default();
