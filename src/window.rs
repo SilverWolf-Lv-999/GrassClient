@@ -1,3 +1,4 @@
+mod hud;
 mod island;
 mod stage;
 mod tray;
@@ -10,6 +11,7 @@ use crate::{
     utility::drawing_utility::{Drawing, Fonts},
 };
 use anyhow::{Context, Result, ensure};
+use hud::HudLayer;
 use island::IslandWindow;
 use skia_safe::Point;
 use stage::StageWindow;
@@ -104,7 +106,7 @@ pub fn run() -> Result<()> {
         let fonts = Fonts::load()?;
         let style = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST;
         let hud = CreateWindowExW(
-            style | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_LAYERED,
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_LAYERED,
             class,
             w!("Grass Client HUD"),
             WS_POPUP | WS_DISABLED,
@@ -117,7 +119,6 @@ pub fn run() -> Result<()> {
             Some(instance),
             None,
         )?;
-        SetLayeredWindowAttributes(hud, COLORREF(0), 255, LWA_ALPHA)?;
         let mut island = IslandWindow::new(island_class, instance)?;
         let mut stage = StageWindow::new(stage_class, stage_thumb_class, instance)?;
         let gui = CreateWindowExW(
@@ -206,7 +207,7 @@ pub fn run() -> Result<()> {
                 gh,
                 SWP_NOACTIVATE,
             )?;
-            let mut overlay = graphics.layer(hud, w, h)?;
+            let mut overlay = HudLayer::new(hud, w, h)?;
             island.hide();
             stage.hide();
             ui.modules.stageManage.set_pointer(None);
@@ -536,7 +537,7 @@ pub fn run() -> Result<()> {
                     wait = wait.min(16);
                 }
                 if ui.redrawHud {
-                    graphics.draw(&mut overlay, scale, |canvas| {
+                    overlay.draw(scale, |canvas| {
                         island.shadow(canvas);
                         ui.hud(
                             &Drawing {
