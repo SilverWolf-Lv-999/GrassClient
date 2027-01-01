@@ -1,6 +1,12 @@
 use super::*;
 use skia_safe::Contains;
 
+fn expanded_face(width: f32, height: f32) -> Rect {
+    let scale = pages::EXPANDED_SCALE;
+    let (width, height) = (width * scale, height * scale);
+    Rect::from_xywh((960. - width) * 0.5, 30., width, height)
+}
+
 #[test]
 fn idle_capsule_draws_the_brand_and_schedules_the_local_clock() -> anyhow::Result<()> {
     use crate::modules::{Module, ModulesManager, events::ClientTick};
@@ -71,7 +77,7 @@ fn hover_reopens_the_track_after_leaving_another_page() {
         let (face, matrix) = island.frame(960.);
         assert!(matrix.map_rect(face).0.width() < 3.);
         island.tick(&lyrics, at(420));
-        assert_eq!(island.frame(960.).0, Rect::from_xywh(216., 30., 528., 220.));
+        assert_eq!(island.frame(960.).0, expanded_face(528., 220.));
         assert_eq!(island.panel.turn.visible, (0, false));
         island.scroll_horizontal(index as i32 * 120);
         island.tick(&lyrics, at(500));
@@ -91,7 +97,7 @@ fn hover_reopens_the_track_after_leaving_another_page() {
             assert_eq!(island.panel.turn.visible, (0, false));
         }
         assert_eq!(island.flip.visible, Page::Expanded);
-        assert_eq!(island.frame(960.).0, Rect::from_xywh(216., 30., 528., 220.));
+        assert_eq!(island.frame(960.).0, expanded_face(528., 220.));
     }
 }
 
@@ -203,7 +209,8 @@ fn file_shelf_opens_for_drag_and_keeps_references_across_pages() -> anyhow::Resu
     island.pointer(true, false);
     island.tick(&lyrics, at(4100));
     let face = island.frame(960.).0;
-    let point = |x, y| (face.left + x, face.top + y).into();
+    let scale = pages::EXPANDED_SCALE;
+    let point = |x, y| (face.left + x * scale, face.top + y * scale).into();
     assert!(island.click_page(face, point(104., 82.), &lyrics));
     assert_eq!(island.take_drag_file().as_ref(), Some(&paths[0]));
     island.scroll(-120);
@@ -252,9 +259,11 @@ fn music_page_controls_and_nested_queue_use_separate_navigation() {
     island.tick(lyrics, start);
     island.tick(lyrics, at(420));
     let face = island.frame(960.).0;
-    assert_eq!((face.width(), face.height()), (528., 220.));
+    let scale = pages::EXPANDED_SCALE;
+    assert!((face.width() - 528. * scale).abs() < 0.001);
+    assert!((face.height() - 220. * scale).abs() < 0.001);
     assert_eq!(island.player.line.index, 0);
-    let pt = |x, y| (face.left + x, face.top + y).into();
+    let pt = |x, y| (face.left + x * scale, face.top + y * scale).into();
     for (x, cmd) in [
         (64., Command::Repeat),
         (164., Command::Previous),
@@ -270,11 +279,11 @@ fn music_page_controls_and_nested_queue_use_separate_navigation() {
     assert_eq!(island.player.scroll.index, 5);
     assert!(island.tick(lyrics, at(450)));
     island.tick(lyrics, at(550));
-    assert!((220.0..398.0).contains(&island.frame(960.).0.height()));
+    assert!((220.0 * scale..398.0 * scale).contains(&island.frame(960.).0.height()));
     assert_eq!(island.panel.turn.visible, (0, false));
     island.tick(lyrics, at(600));
     let (edge, transform) = island.frame(960.);
-    assert_eq!(edge.height(), 398.);
+    assert_eq!(edge.height(), 398. * scale);
     assert!(transform.map_rect(edge).0.width() < 3.);
     assert_eq!(island.panel.turn.visible, (0, true));
     island.tick(lyrics, at(850));
@@ -287,7 +296,7 @@ fn music_page_controls_and_nested_queue_use_separate_navigation() {
     island.tick(lyrics, at(1300));
     assert_eq!(island.player.scroll.position, 0.);
     let queue = island.frame(960.).0;
-    assert_eq!(queue.height(), 576.);
+    assert!((queue.height() - 576. * scale).abs() < 0.001);
     assert!(island.click_page(queue, pt(39., 43.), lyrics));
     island.tick(lyrics, at(1310));
     island.tick(lyrics, at(1710));
@@ -318,7 +327,7 @@ fn notice_shell_and_stack_grow_and_retract_continuously_from_both_pages() {
                 let front = matrix.map_rect(face).0;
                 let back = matrix.map_rect(island.layer(face, island.depth()).0).0;
                 assert!(front.width() >= 1.9);
-                assert!(front.width() <= 420. * 1.10);
+                assert!(front.width() <= 420. * pages::EXPANDED_SCALE * 1.10);
                 let edges = [
                     front.left,
                     front.top,
@@ -341,7 +350,11 @@ fn notice_shell_and_stack_grow_and_retract_continuously_from_both_pages() {
                 }
             }
             if delay == 0 {
-                assert!(frames.iter().any(|e| e[2] - e[0] > 420. + 10.));
+                assert!(
+                    frames
+                        .iter()
+                        .any(|e| e[2] - e[0] > 420. * pages::EXPANDED_SCALE + 10.)
+                );
                 assert!(frames[95][2] - frames[95][0] < 3.);
             }
         }
@@ -432,7 +445,12 @@ fn third_page_expands_the_whole_list_and_scrolls_without_changing_the_preview() 
     island.tick(&lyrics, at(3001));
     assert_eq!(render(&island), bottom);
     let face = island.frame(960.).0;
-    assert!(island.click_page(face, (face.right - 76., face.bottom - 16.).into(), &lyrics));
+    let scale = pages::EXPANDED_SCALE;
+    assert!(island.click_page(
+        face,
+        (face.right - 76. * scale, face.bottom - 16. * scale).into(),
+        &lyrics
+    ));
     island.tick(&lyrics, at(3010));
     island.tick(&lyrics, at(3500));
     assert_eq!(island.frame(960.).0, folded);
@@ -455,7 +473,11 @@ fn third_page_expands_the_whole_list_and_scrolls_without_changing_the_preview() 
     island.tick(&lyrics, at(4560));
     island.tick(&lyrics, at(5000));
     let face = island.frame(960.).0;
-    assert!(island.click_page(face, (face.center_x(), face.top + 75.).into(), &lyrics));
+    assert!(island.click_page(
+        face,
+        (face.center_x(), face.top + 75. * scale).into(),
+        &lyrics
+    ));
     assert_eq!(island.inbox.pager.index, 0);
     assert_eq!(island.inbox.list.index, 0);
     Ok(())
@@ -623,25 +645,26 @@ fn subpages_scroll_both_ways_with_elastic_panel_sizes() {
     assert!(island.tick(&lyrics, at(440)));
     assert_eq!(island.frame(960.), frame);
     island.tick(&lyrics, at(540));
+    let scale = pages::EXPANDED_SCALE;
     let midway = island.frame(960.).0;
-    assert!((528.0..552.0).contains(&midway.width()));
-    assert!((164.0..220.0).contains(&midway.height()));
+    assert!((528.0 * scale..552.0 * scale).contains(&midway.width()));
+    assert!((164.0 * scale..220.0 * scale).contains(&midway.height()));
     let progress = island.pages.visual_position();
-    assert!((midway.width() - 528. - 24. * progress).abs() < 0.001);
-    assert!((midway.height() - 220. + 56. * progress).abs() < 0.001);
+    assert!((midway.width() - (528. + 24. * progress) * scale).abs() < 0.001);
+    assert!((midway.height() - (220. - 56. * progress) * scale).abs() < 0.001);
     assert_eq!(midway.center_x(), 480.);
     assert_eq!(midway.top, 30.);
     island.tick(&lyrics, at(640));
     assert!(island.pages.visual_position() > 1.);
     let peak = island.frame(960.).0;
-    assert!(peak.width() > 552. && peak.height() < 164.);
+    assert!(peak.width() > 552. * scale && peak.height() < 164. * scale);
     assert!(island.stage(peak).contains(peak));
     island.dirty = false;
     assert!(!island.tick(&lyrics, at(760)));
     assert!(island.dirty);
     assert_eq!(island.pages.visual_position(), 1.);
     let second = island.frame(960.);
-    assert_eq!(second.0, Rect::from_xywh(204., 30., 552., 164.));
+    assert_eq!(second.0, expanded_face(552., 164.));
     island.scroll_horizontal(240);
     assert_eq!(island.pages.index, 2);
     island.tick(&lyrics, at(800));
@@ -659,15 +682,15 @@ fn subpages_scroll_both_ways_with_elastic_panel_sizes() {
     assert_eq!(island.frame(960.), second);
     assert!(island.click_page(
         second.0,
-        (second.0.right - 36., second.0.center_y()).into(),
+        (second.0.right - 36. * scale, second.0.center_y()).into(),
         &lyrics
     ));
     island.tick(&lyrics, at(1320));
     island.tick(&lyrics, at(1520));
     let trough = island.frame(960.).0;
-    assert!(trough.width() < 420. && trough.height() < 108.);
+    assert!(trough.width() < 420. * scale && trough.height() < 108. * scale);
     assert!(!island.tick(&lyrics, at(1750)));
-    assert_eq!(island.frame(960.).0, Rect::from_xywh(270., 30., 420., 108.));
+    assert_eq!(island.frame(960.).0, expanded_face(420., 108.));
     island.scroll(360);
     island.tick(&lyrics, at(1800));
     assert!(!island.tick(&lyrics, at(2300)));

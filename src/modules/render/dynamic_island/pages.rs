@@ -7,6 +7,7 @@ use skia_safe::{Contains, Point, Rect};
 use std::time::Instant;
 
 pub(super) const NOTICES: usize = 2;
+pub(super) const EXPANDED_SCALE: f32 = 0.85;
 
 struct Subpage {
     label: &'static str,
@@ -113,7 +114,7 @@ impl DynamicIsLand {
         let height = match index {
             0 if queue => 576.,
             NOTICES if self.inbox.list.index != 0 || self.inbox.list.position > 0. => {
-                face.height().max(page.height)
+                (face.height() / EXPANDED_SCALE).max(page.height)
             }
             _ => page.height,
         };
@@ -143,7 +144,10 @@ impl DynamicIsLand {
             Page::Expanded => {
                 let [w, h] = self.panel.current;
                 let (_, queue) = self.panel.turn.blend((0, true));
-                (w, h + (576. - PAGES[0].height) * queue)
+                (
+                    w * EXPANDED_SCALE,
+                    (h + (576. - PAGES[0].height) * queue) * EXPANDED_SCALE,
+                )
             }
         }
     }

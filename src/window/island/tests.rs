@@ -173,7 +173,7 @@ fn island_handles_input_only_inside_the_visible_capsule() -> Result<()> {
             assert!(!ui.modules.island.tick(&ui.modules.lyrics, at(ms + 420)));
             island.update(&mut ui, &mut graphics, &fonts, 960, 1.)?;
             assert_eq!(hit(480, 145), ms == 0);
-            assert_eq!(hit(480, 249), ms == 0);
+            assert_eq!(hit(480, 214), ms == 0);
             assert!(!hit(480, 252));
         }
         island.mouse(&mut ui, WM_LBUTTONDBLCLK, (330., 92.));
@@ -182,13 +182,13 @@ fn island_handles_input_only_inside_the_visible_capsule() -> Result<()> {
         ui.modules.island.tick(&ui.modules.lyrics, at(1420));
         island.update(&mut ui, &mut graphics, &fonts, 960, 1.)?;
         assert!(hit(480, 145));
-        assert!(hit(242, 42) && !hit(222, 39));
-        assert!(hit(743, 141) && !hit(746, 144));
+        assert!(hit(282, 42) && !hit(262, 39));
+        assert!(hit(703, 141) && !hit(706, 141));
         let expanded = island.frame;
         ui.redrawHud = false;
         for message in [WM_LBUTTONDOWN, WM_LBUTTONDBLCLK] {
-            island.mouse(&mut ui, message, (578., 140.));
-            island.mouse(&mut ui, WM_LBUTTONUP, (578., 140.));
+            island.mouse(&mut ui, message, (527., 140.));
+            island.mouse(&mut ui, WM_LBUTTONUP, (527., 140.));
         }
         assert!(ui.modules.island.tick(&ui.modules.lyrics, at(1430)));
         assert!(ui.modules.island.tick(&ui.modules.lyrics, at(1490)));
@@ -204,8 +204,8 @@ fn island_handles_input_only_inside_the_visible_capsule() -> Result<()> {
         ui.modules.island.tick(&ui.modules.lyrics, at(1500));
         assert!(!ui.modules.island.tick(&ui.modules.lyrics, at(1950)));
         island.update(&mut ui, &mut graphics, &fonts, 960, 1.)?;
-        assert!(hit(480, 136) && !hit(480, 145));
-        assert!(hit(272, 84) && !hit(265, 84));
+        assert!(hit(480, 118) && !hit(480, 125));
+        assert!(hit(310, 84) && !hit(300, 84));
         assert!(!ui.modules.island.tick(&ui.modules.lyrics, at(2999)));
         assert!(ui.modules.island.tick(&ui.modules.lyrics, at(3000)));
         ui.modules.island.tick(&ui.modules.lyrics, at(3420));
@@ -258,9 +258,9 @@ fn island_handles_input_only_inside_the_visible_capsule() -> Result<()> {
             .island
             .tick(&ui.modules.lyrics, start + Duration::from_millis(400));
         island.update(&mut ui, &mut graphics, &fonts, 960, 1.)?;
-        assert!(hit(480, 150) && hit(272, 85));
-        assert!(hit(285, 43) && !hit(277, 37));
-        assert!(!hit(270, 134) && !hit(480, 155));
+        assert!(hit(480, 135) && hit(310, 84));
+        assert!(hit(318, 43) && !hit(303, 43));
+        assert!(!hit(290, 130) && !hit(480, 150));
         assert!(island.banner.is_some());
         let frame = island.frame;
         ui.redrawHud = false;
@@ -273,7 +273,7 @@ fn island_handles_input_only_inside_the_visible_capsule() -> Result<()> {
             island.update(&mut ui, &mut graphics, &fonts, 960, 1.)?;
             assert_eq!(island.frame, frame);
             assert!(!ui.redrawHud);
-            assert!(hit(290, 43) && hit(480, 134));
+            assert!(hit(318, 43) && hit(480, 130));
         }
         island.mouse(&mut ui, WM_LBUTTONDOWN, (330., 80.));
         island.mouse(&mut ui, WM_LBUTTONUP, (330., 80.));
@@ -326,10 +326,10 @@ fn island_handles_input_only_inside_the_visible_capsule() -> Result<()> {
                 let (face, transform, _) = island.frame.unwrap();
                 let projected = transform.map_rect(face).0;
                 assert!(face.height() < 164.);
-                assert!(bounds.bottom > 291 && bounds.bottom as f32 <= projected.bottom * 1.5 + 2.);
+                assert!(bounds.bottom > 254 && bounds.bottom as f32 <= projected.bottom * 1.5 + 2.);
             }
         }
-        assert_eq!((bounds.right - bounds.left, bounds.bottom), (828, 291));
+        assert_eq!((bounds.right - bounds.left, bounds.bottom), (704, 255));
         island.hide();
         DestroyWindow(hwnd)?;
         UnregisterClassW(class, Some(instance))?;
